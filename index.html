@@ -919,7 +919,7 @@
           </div>
           <div>
             <div class="gist-label">요청 형식</div>
-            <select id="ai-f-apitype" style="font-size:12px;padding:7px 9px;"></select>
+            <select id="ai-f-apitype" style="font-size:12px;padding:7px 9px;" onchange="aiOnApiTypeChange()"></select>
           </div>
         </div>
         <div>
@@ -930,6 +930,11 @@
           </div>
           <datalist id="ai-fetched-models-dl"></datalist>
           <select id="ai-f-model-picker" style="display:none;margin-top:5px;font-size:11.5px;padding:6px 8px;" onchange="if(this.value)document.getElementById('ai-f-model').value=this.value;"></select>
+        </div>
+        <div>
+          <div class="gist-label">추론 강도 (선택)</div>
+          <select id="ai-f-reasoning" style="font-size:12px;padding:7px 9px;"></select>
+          <div class="gist-hint" id="ai-f-reasoning-note" style="margin-top:4px;"></div>
         </div>
         <div class="ai-cfg-row">
           <div>
@@ -5444,6 +5449,58 @@ let aiRunning = false;
 let aiAbortCtrl = null;
 let aiFetchedModelsCache = {};
 
+// ── 추론 강도: 제공사·요청 형식마다 이름과 보내는 자리가 다르다 ──
+//   Anthropic Messages → output_config.effort / Gemini → generationConfig.thinkingConfig(thinkingLevel · thinkingBudget)
+//   Responses → reasoning.effort / Chat: OpenRouter·Vercel → reasoning.effort, OpenAI·사용자 지정 → reasoning_effort
+// Claude API 버전. 2026-10-21부터 temperature·top_p·top_k는 받지 않으므로 Claude 요청에는 temperature를 넣지 않는다.
+const LF_ANTHROPIC_VERSION='2026-10-21';
+const LF_AI_REASONING_LABELS={
+  none:'끄기 (none)',minimal:'최소 (minimal)',low:'낮음 (low)',medium:'중간 (medium)',high:'높음 (high)',xhigh:'매우 높음 (xhigh)',max:'최대 (max)',
+  'budget:0':'끄기 · 2.5 계열 (예산 0)','budget:-1':'자동 · 2.5 계열 (예산 -1)'
+};
+function aiReasoningOptions(provider,apiType){
+  if(apiType==='anthropic')return ['low','medium','high','xhigh','max'];
+  if(apiType==='gemini')return ['minimal','low','medium','high','budget:0','budget:-1'];
+  if(provider==='vercel')return ['none','minimal','low','medium','high','xhigh'];
+  return ['none','minimal','low','medium','high','xhigh','max'];
+}
+function aiReasoningNote(provider,apiType){
+  const tail=' 높일수록 생각에 쓰는 토큰도 최대 출력 토큰 안에서 쓰여서, 답이 잘리면 최대 출력 토큰을 늘려줘.';
+  if(apiType==='anthropic')return 'Claude: output_config.effort로 보내. 모델마다 되는 단계가 달라 (Opus 5.5는 다섯 단계 모두, 기본 medium).'+tail;
+  if(apiType==='gemini')return 'Gemini 3 이후는 단계(최소~높음), 2.5 계열은 예산(끄기·자동)을 골라줘. 모델이 안 받는 값이면 오류가 나.'+tail;
+  return '모델마다 되는 값이 달라. 안 되는 값이면 🔌 테스트에서 오류로 알려줘.'+tail;
+}
+function aiReasoningLabel(v){return v?(LF_AI_REASONING_LABELS[v]||v):'';}
+function aiFillReasoningSelect(provider,apiType,selected){
+  const sel=document.getElementById('ai-f-reasoning');
+  if(!sel)return;
+  const cur=String(selected||'');
+  const opts=aiReasoningOptions(provider,apiType);
+  sel.innerHTML='';
+  const d=document.createElement('option');d.value='';d.textContent='기본값 (보내지 않음)';sel.appendChild(d);
+  opts.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=aiReasoningLabel(v);sel.appendChild(o);});
+  // 요청 형식이 바뀌어 목록에 없는 값이면 기본값으로 돌린다 (다른 형식용 값을 잘못 보내지 않게)
+  sel.value=opts.includes(cur)?cur:'';
+  const note=document.getElementById('ai-f-reasoning-note');
+  if(note)note.textContent=aiReasoningNote(provider,apiType);
+  aiSyncTempField(apiType);
+}
+// Claude는 temperature를 보내지 않으므로 칸을 잠그고 안내만 보여준다 (저장된 값은 지우지 않음 → 다른 형식으로 바꾸면 다시 쓰임)
+function aiSyncTempField(apiType){
+  const t=document.getElementById('ai-f-temp');
+  if(!t)return;
+  const off=apiType==='anthropic';
+  t.disabled=off;
+  t.style.opacity=off?'0.45':'';
+  t.placeholder=off?'Claude는 지원 안 함':'기본값';
+  t.title=off?'Claude API(2026-10-21)는 temperature를 받지 않아서 보내지 않아.':'';
+}
+function aiOnApiTypeChange(){
+  const pid=document.getElementById('ai-f-provider').value;
+  const at=document.getElementById('ai-f-apitype').value;
+  const rs=document.getElementById('ai-f-reasoning');
+  aiFillReasoningSelect(pid,at,rs?rs.value:'');
+}
 function aiProviderMeta(id){
   return LF_AI_PROVIDERS.find(p=>p.id===id) || LF_AI_PROVIDERS[LF_AI_PROVIDERS.length-1];
 }
@@ -5472,7 +5529,8 @@ function aiLoadConfig(){
             model:String(p.model||''),
             temperature:(p.temperature===null||p.temperature===undefined||p.temperature==='')?null:Number(p.temperature),
             maxOutputTokens:(p.maxOutputTokens===null||p.maxOutputTokens===undefined||p.maxOutputTokens==='')?null:Math.floor(Number(p.maxOutputTokens)),
-            instructions:String(p.instructions||'')
+            instructions:String(p.instructions||''),
+            reasoning:String(p.reasoning||'')
           })):[]
         };
       }
@@ -5640,7 +5698,7 @@ function aiRenderPresetList(){
     const b=document.createElement('button');b.type='button';
     b.className='ai-cfg-item'+(p.id===aiEditingPresetId?' active':'');
     const star=p.id===aiConfig.activeId?' ★':'';
-    b.innerHTML=`<div>${esc(p.name)}${star}</div><small>${esc(p.provider)} · ${esc(p.model||'모델 미입력')}${p.apiKey?' · 🔑':''}</small>`;
+    b.innerHTML=`<div>${esc(p.name)}${star}</div><small>${esc(p.provider)} · ${esc(p.model||'모델 미입력')}${p.reasoning?' · 추론 '+esc(p.reasoning):''}${p.apiKey?' · 🔑':''}</small>`;
     b.onclick=()=>{aiLoadPresetToForm(p.id);aiRenderPresetList();aiSetCfgStatus('','');};
     list.appendChild(b);
   });
@@ -5675,6 +5733,7 @@ function aiLoadPresetToForm(id){
   document.getElementById('ai-f-inst').value=p.instructions||'';
   const delBtn=document.getElementById('ai-btn-del-preset');
   if(delBtn)delBtn.style.display='';
+  aiFillReasoningSelect(meta.id,p.apiType||meta.apiType,p.reasoning||'');
   aiRenderFetchedModels(aiFetchedModelsCache[p.provider+'|'+(p.baseUrl||meta.baseUrl)]||[],p.model);
 }
 function aiNewPreset(providerId){
@@ -5694,6 +5753,7 @@ function aiNewPreset(providerId){
   document.getElementById('ai-f-inst').value='';
   const delBtn=document.getElementById('ai-btn-del-preset');
   if(delBtn)delBtn.style.display='none';
+  aiFillReasoningSelect(meta.id,meta.apiType,'');
   aiRenderFetchedModels([], '');
   aiRenderPresetList();
 }
@@ -5702,6 +5762,7 @@ function aiOnProviderChange(){
   const meta=aiProviderMeta(pid);
   document.getElementById('ai-f-baseurl').value=meta.baseUrl;
   aiFillApiTypeSelect(meta.id,meta.apiType);
+  {const rs=document.getElementById('ai-f-reasoning');aiFillReasoningSelect(meta.id,meta.apiType,rs?rs.value:'');}
   document.getElementById('ai-f-model').placeholder=meta.modelHint;
   if(!aiEditingPresetId){
     document.getElementById('ai-f-name').value=meta.label.split(' · ')[0];
@@ -5724,7 +5785,8 @@ function aiReadFormPreset(){
     model: document.getElementById('ai-f-model').value.trim(),
     temperature: tempRaw==='' ? null : Math.max(0,Math.min(2,Number(tempRaw))),
     maxOutputTokens: maxRaw==='' ? null : Math.max(0,Math.floor(Number(maxRaw))),
-    instructions: document.getElementById('ai-f-inst').value.trim()
+    instructions: document.getElementById('ai-f-inst').value.trim(),
+    reasoning: (document.getElementById('ai-f-reasoning')||{value:''}).value||''
   };
 }
 function aiSaveCurrentPreset(setActive){
@@ -5880,7 +5942,7 @@ async function aiFetchModels(){
       if(p.apiKey)headers['x-goog-api-key']=p.apiKey;
     }else if(p.apiType==='anthropic'){
       url=p.baseUrl+'/models';
-      headers={'x-api-key':p.apiKey,'anthropic-version':'2023-06-01'};
+      headers={'x-api-key':p.apiKey,'anthropic-version':LF_ANTHROPIC_VERSION};
       if(!aiCanUseElectronProxy(url)&&!aiConfig.proxyUrl)headers['anthropic-dangerous-direct-browser-access']='true';
     }else{
       url=p.baseUrl+'/models';
@@ -5923,6 +5985,8 @@ async function aiCallModel(preset, systemText, messages, signal){
 
   const temp=(preset.temperature!==null&&preset.temperature!==undefined&&!isNaN(preset.temperature))?Number(preset.temperature):null;
   const maxTok=(preset.maxOutputTokens&&preset.maxOutputTokens>0)?Math.floor(preset.maxOutputTokens):null;
+  // 추론 강도: 지금 요청 형식에서 쓸 수 있는 값일 때만 보낸다
+  const rsn=(()=>{const v=String(preset.reasoning||'').trim();return(v&&aiReasoningOptions(preset.provider,preset.apiType).includes(v))?v:'';})();
 
   // 1) Gemini generateContent
   if(preset.apiType==='gemini'){
@@ -5932,6 +5996,10 @@ async function aiCallModel(preset, systemText, messages, signal){
     const genCfg={};
     if(temp!==null)genCfg.temperature=temp;
     if(maxTok)genCfg.maxOutputTokens=maxTok;
+    if(rsn){
+      if(rsn.startsWith('budget:'))genCfg.thinkingConfig={thinkingBudget:parseInt(rsn.slice(7),10)};
+      else genCfg.thinkingConfig={thinkingLevel:rsn};
+    }
     const body={
       systemInstruction:{parts:[{text:systemText}]},
       contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),
@@ -5951,7 +6019,7 @@ async function aiCallModel(preset, systemText, messages, signal){
   // 2) Anthropic Messages API
   if(preset.apiType==='anthropic'){
     const url=`${base}/messages`;
-    const headers={'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01'};
+    const headers={'Content-Type':'application/json','x-api-key':key,'anthropic-version':LF_ANTHROPIC_VERSION};
     if(!aiCanUseElectronProxy(url)&&!(aiConfig.proxyUrl||'').trim()){
       headers['anthropic-dangerous-direct-browser-access']='true';
     }
@@ -5960,7 +6028,7 @@ async function aiCallModel(preset, systemText, messages, signal){
       max_tokens:maxTok||8192,
       system:systemText,
       messages:messages.map(m=>({role:m.role==='assistant'?'assistant':'user',content:m.content})),
-      ...(temp!==null?{temperature:temp}:{})
+      ...(rsn?{output_config:{effort:rsn}}:{})
     };
     const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(body)},signal);
     const txt=await r.text();
@@ -5980,6 +6048,7 @@ async function aiCallModel(preset, systemText, messages, signal){
         instructions:systemText,
         input:messages.map(m=>({role:m.role==='assistant'?'assistant':'user',content:m.content})),
         store:false,
+        ...(rsn?{reasoning:{effort:rsn}}:{}),
         ...(useTemp&&temp!==null?{temperature:temp}:{}),
         ...(maxTok?{max_output_tokens:maxTok}:{})
       };
@@ -6013,6 +6082,7 @@ async function aiCallModel(preset, systemText, messages, signal){
     const body={
       model,
       messages:[{role:'system',content:systemText},...messages.map(m=>({role:m.role==='assistant'?'assistant':'user',content:m.content}))],
+      ...(rsn?((preset.provider==='openrouter'||preset.provider==='vercel')?{reasoning:{effort:rsn}}:{reasoning_effort:rsn}):{}),
       ...(useTemp&&temp!==null?{temperature:temp}:{}),
       ...(maxTok?{max_tokens:maxTok}:{})
     };
@@ -6550,7 +6620,7 @@ async function aiSendChat(overrideMsg){
   const turn={
     id:'turn_'+Date.now(),
     user:userText,
-    presetName:preset.name+(preset.model?' · '+preset.model:''),
+    presetName:preset.name+(preset.model?' · '+preset.model:'')+(preset.reasoning?' · 추론 '+preset.reasoning:''),
     charId:proj.currentCharId||null,
     status:'running',
     prose:'',

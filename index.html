@@ -321,7 +321,7 @@
   /* Diff 제안 카드 */
   .ai-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;transition:border-color 0.15s;}
   .ai-card.applied{border-color:rgba(204,170,136,0.65);}
-  .ai-card.undone{opacity:0.78;}
+  .ai-card.undone,.ai-card.skipped{opacity:0.78;}
   .ai-card-head{display:flex;align-items:center;gap:6px;padding:7px 9px;background:var(--surface2);border-bottom:1px solid var(--border);flex-wrap:wrap;}
   .ai-card-head input[type="checkbox"]{width:auto;margin:0;cursor:pointer;flex-shrink:0;}
   .ai-badge{font-size:9.5px;padding:1px 6px;border-radius:10px;background:rgba(136,136,204,0.18);color:var(--accent);border:1px solid rgba(136,136,204,0.35);font-weight:600;white-space:nowrap;}
@@ -1823,6 +1823,7 @@ function deleteCharacter(id,e){
   e.stopPropagation();const proj=getProject();if(!proj)return;
   (async()=>{
     if(!(await showConfirm('이 캐릭터를 삭제할까?',{danger:true,title:'⚠️ 캐릭터 삭제'})))return;
+    {const dc=proj.characters.find(c=>c.id===id);safetyBackup('캐릭터 삭제: '+((dc&&dc.data&&dc.data.name)||'이름 없음'));}
     proj.characters=proj.characters.filter(c=>c.id!==id);
     if(proj.currentCharId===id)proj.currentCharId=proj.characters.length?proj.characters[proj.characters.length-1].id:null;
     saveAll();renderSidebar();renderCharEditor();updatePreviewBar();updatePreview();
@@ -4175,7 +4176,10 @@ window.loreForgeDebug={
     // 비상시 전체 데이터 텍스트 덤프
     const main=localStorage.getItem('loreforge_v3')||'';
     const backups=localStorage.getItem(LF_BACKUP_KEY)||'';
-    const dump={exportedAt:new Date().toISOString(),main:main?JSON.parse(main):null,backups:backups?JSON.parse(backups):[]};
+    const corrupt=localStorage.getItem('loreforge_v3_corrupt')||'';
+    // 손상된 값도 멈추지 않고 글 그대로 담는다
+    const tryParse=t=>{if(!t)return null;try{return JSON.parse(t);}catch(e){return {unparsedRaw:t};}};
+    const dump={exportedAt:new Date().toISOString(),main:tryParse(main),backups:tryParse(backups)||[],corruptOriginal:tryParse(corrupt)};
     console.log('=== 전체 덤프 (복사해서 보관) ===');
     console.log(JSON.stringify(dump,null,2));
     return dump;
@@ -4773,7 +4777,13 @@ function showConfirm(message,opts){
       resolve(result);
     };
     const onKey=(e)=>{
-      if(e.key==='Enter'){e.preventDefault();done(true);}
+      if(e.key==='Enter'){
+        e.preventDefault();
+        // 포커스된 버튼대로 (위험 창은 처음에 취소에 포커스 → Enter=취소, Tab으로 확인에 옮기면 Enter=확인)
+        const a=document.activeElement;
+        const act=(a&&overlay.contains(a)&&a.dataset)?a.dataset.act:null;
+        done(act?act==='ok':!isDanger);
+      }
       else if(e.key==='Escape'){e.preventDefault();done(false);}
     };
     overlay.querySelector('[data-act="ok"]').onclick=()=>done(true);
@@ -5165,7 +5175,10 @@ function init(){
   const loaded=loadAll();
   if(!loaded){
     // 데이터가 정말 비어 있는지 / 손상된 건지 구분 (덮어쓰기 사고 방지)
+    let corruptKept=true;
     if(window.__lfLoadStatus==='corrupt'){
+      // 손상 원본을 먼저 따로 보관 (아래 복구·새 프로젝트 저장이 원본을 덮어쓰기 때문)
+      corruptKept=keepCorruptRaw();
       // 손상! 자동 백업에서 복구 시도
       console.error('[LoreForge] ⚠️ 데이터 손상 감지. 백업 복구 시도 중...');
       const recovered=tryAutoRecoverFromBackup();
@@ -5173,11 +5186,14 @@ function init(){
         showToast('⚠️ 데이터 손상 감지 → 백업에서 자동 복구함');
       }else{
         // 백업도 없으면 사용자에게 명확히 알림 (새 프로젝트 자동 생성 금지)
-        showNotice('데이터가 손상됐는데 백업도 없어!\n\n빈 프로젝트로 시작하기 전에 F12 콘솔에서 아래 명령어로 원본을 확인해봐:\n\nloreForgeDebug.exportAllRaw()\n\n또는 Gist 동기화에서 복구할 수 있으면 그쪽이 안전해.',{danger:true,title:'⚠️ 데이터 손상'});
+        showNotice(corruptKept
+          ?'데이터가 손상됐는데 백업도 없어!\n\n손상된 원본은 따로 보관해 뒀어. F12 콘솔에서 아래 명령어로 꺼내 볼 수 있어:\n\nloreForgeDebug.exportAllRaw()\n\n또는 Gist 동기화에서 복구할 수 있으면 그쪽이 안전해.'
+          :'데이터가 손상됐는데 백업도 없고, 원본을 따로 보관하지도 못했어 (저장 공간 부족).\n\n아무것도 고치기 전에 F12 콘솔에서 아래 명령어로 원본부터 복사해 둬:\n\nloreForgeDebug.exportAllRaw()\n\n화면에서 뭔가를 고치면 원본이 덮어써져.',{danger:true,title:'⚠️ 데이터 손상'});
       }
     }
     if(Object.keys(projects).length===0){
-      const proj=newProjectData('기본 프로젝트');projects[proj.id]=proj;currentProjectId=proj.id;saveAll();
+      const proj=newProjectData('기본 프로젝트');projects[proj.id]=proj;currentProjectId=proj.id;
+      if(corruptKept)saveAll(); // 원본 보관에 실패했으면 여기서 덮어쓰지 않음
     }
   }else{
     // 정상 로드 시 페이지 진입 백업 (세션당 1회)
@@ -5191,6 +5207,18 @@ function init(){
   startAutoSave();
   driveTrySilentReconnect();
   console.log('[LoreForge] 데이터 손실 시 F12 콘솔에서 loreForgeDebug.listBackups() 입력으로 백업 확인 가능');
+}
+
+// 손상된 원본을 별도 키에 보관 (최근 1개만). 성공하면 true
+const LF_CORRUPT_KEY='loreforge_v3_corrupt';
+function keepCorruptRaw(){
+  try{
+    const raw=localStorage.getItem('loreforge_v3');
+    if(!raw)return true;
+    localStorage.setItem(LF_CORRUPT_KEY,JSON.stringify({savedAt:new Date().toISOString(),data:raw}));
+    console.warn('[LoreForge] 손상된 원본을 '+LF_CORRUPT_KEY+' 에 보관했어.');
+    return true;
+  }catch(e){console.error('[LoreForge] 손상 원본 보관 실패:',e);return false;}
 }
 
 // 손상 시 자동 복구 시도
@@ -5262,6 +5290,7 @@ function closeCopyTabModal(){
 function executeCopyTab(targetId){
   const src=getProject();if(!src)return;
   const tgt=projects[targetId];if(!tgt)return;
+  safetyBackup('탭 복사('+currentCopyTab+') → '+(tgt.name||''));
   if(currentCopyTab==='world'){
     tgt.world=JSON.parse(JSON.stringify(src.world));
     tgt.globalTagData=tgt.globalTagData||{};
@@ -6583,13 +6612,15 @@ function aiApplyTurn(turnId){
   if(!targets.length){showToast('적용할 카드를 체크해 줘!');return;}
   saveCurrentProjectFromUI();
   safetyBackup('AI 제안 적용');
-  let applied=0;
+  let applied=0,skipped=0;
   const proj=getProject();
   if(!proj)return;
   targets.forEach(c=>{
     if(c.type==='edit'){
       const cur=aiReadFieldValue(c.fieldId,c.charId);
       if(cur===null)return;
+      // 제안을 받은 뒤 그 칸이 바뀌었으면(직접 수정·항목 삭제로 순서 밀림 등) 덮어쓰지 않는다
+      if(cur!==c.before){c.status='skipped';c.checked=false;skipped++;return;}
       c.appliedBefore=cur;
       if(aiWriteFieldValue(c.fieldId,c.after,c.charId)){
         c.status='applied';
@@ -6611,7 +6642,9 @@ function aiApplyTurn(turnId){
     updatePreviewBar();
     updatePreview();
     saveAll();
-    showToast(`✅ ${applied}개 항목 적용 완료! (언제든 취소 가능)`);
+    showToast(`✅ ${applied}개 항목 적용 완료! (언제든 취소 가능)`+(skipped?` · ${skipped}개는 내용이 바뀌어 건너뜀`:''));
+  }else if(skipped){
+    showToast(`⚠️ 제안을 받은 뒤 내용이 바뀐 항목이라 적용하지 않았어 (${skipped}개)`);
   }else{
     showToast('적용할 수 있는 항목이 없었어.');
   }
@@ -6713,7 +6746,7 @@ function aiRenderChatLog(scrollBottom){
       const proseHtml=t.prose?`<div class="ai-msg-prose">${esc(t.prose)}</div>`:'';
       const cardsHtml=(t.cards||[]).map(c=>{
         const pending=c.status==='pending';
-        const statusLabel=c.status==='applied'?'적용됨':(c.status==='undone'?'취소됨':'');
+        const statusLabel=c.status==='applied'?'적용됨':(c.status==='undone'?'취소됨':(c.status==='skipped'?'내용 바뀜 · 건너뜀':''));
         return `<div class="ai-card ${c.status}">
           <div class="ai-card-head">
             <input type="checkbox" ${pending&&c.checked?'checked':''} ${pending?'':'disabled'} onchange="aiToggleCardCheck('${t.id}','${c.key}',this.checked)">

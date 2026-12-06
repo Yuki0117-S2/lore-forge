@@ -243,8 +243,9 @@
   .mob-bottom-tab{display:none;}
 
   @media(max-width:768px){
+    html{overscroll-behavior-y:none;}
     html,body{overflow-x:clip;max-width:100%;}
-    body{overflow-y:auto;min-height:100dvh;}
+    body{overflow-y:visible;min-height:100dvh;}
     .header{position:relative;top:auto;padding:10px 14px;height:auto;flex-wrap:wrap;gap:6px;max-width:100%;}
     .back-lobby{width:34px;height:34px;font-size:22px;}
     .logo{font-size:18px;}
@@ -268,7 +269,7 @@
     .editor-area{padding:14px;overflow:visible;}
     .preview-area{display:none;padding:14px;border-top:1px solid var(--border);overflow:visible;}
     .preview-area.mob-active{display:flex;}
-    .prompt-output,.ai-chat-log,.ai-diff-box,.ai-diff-split{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
+    .prompt-output,.ai-chat-log,.ai-diff-box,.ai-diff-split{-webkit-overflow-scrolling:touch;}
     textarea:focus{min-height:180px;}
     .mob-bottom-tab{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);z-index:50;height:54px;}
     .mob-tab-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:none;border:none;cursor:pointer;color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:9px;transition:color 0.2s;padding:6px 2px;}
@@ -436,7 +437,6 @@
     .ai-cfg-foot .gist-btn-row{gap:5px;}
     .ai-cfg-foot .gist-btn{padding:8px 8px;font-size:11.5px;min-width:0;}
     .ai-diff-split{grid-template-columns:1fr;}
-    .preview-area.mob-active{padding-bottom:74px;}
     .ai-chat-log{min-height:190px;max-height:46dvh;}
   }
 </style>
@@ -2358,7 +2358,7 @@ function renderCharTags(key){
   const inpWrap=inp.parentElement||inp;
   (char.tagData[key]||[]).forEach((t,i)=>{
     const el=document.createElement('div');el.className='tag';
-    el.innerHTML=`${esc(t)}<span class="tag-remove" onclick="removeCharTag('${key}',${i})">×</span>`;
+    el.innerHTML=`${esc(t)}<span class="tag-remove" onclick="event.stopPropagation();removeCharTag('${key}',${i})">×</span>`;
     con.insertBefore(el,inpWrap);
   });
 }
@@ -2388,7 +2388,7 @@ function renderGlobalTags(key){
   const inpWrap2=inp.parentElement||inp;
   ((proj?proj.globalTagData[key]:null)||[]).forEach((t,i)=>{
     const el=document.createElement('div');el.className='tag';
-    el.innerHTML=`${esc(t)}<span class="tag-remove" onclick="removeGlobalTag('${key}',${i})">×</span>`;
+    el.innerHTML=`${esc(t)}<span class="tag-remove" onclick="event.stopPropagation();removeGlobalTag('${key}',${i})">×</span>`;
     con.insertBefore(el,inpWrap2);
   });
 }
@@ -2966,7 +2966,7 @@ function renderLorebook(){
       <div style="margin-bottom:8px;">
         <div class="field-label">트리거 키워드 <span style="color:var(--muted)">(엔터)</span></div>
         <div class="tag-input-container" id="lb-kw-${idx}" onclick="document.getElementById('lb-kw-input-${idx}').focus()">
-          ${(item.keywords||[]).map((k,ki)=>`<div class="tag">${esc(k)}<span class="tag-remove" onclick="removeLbKeyword(${idx},${ki})">×</span></div>`).join('')}
+          ${(item.keywords||[]).map((k,ki)=>`<div class="tag">${esc(k)}<span class="tag-remove" onclick="event.stopPropagation();removeLbKeyword(${idx},${ki})">×</span></div>`).join('')}
           <div style="display:flex;gap:6px;align-items:center;"><input type="text" class="tag-input" id="lb-kw-input-${idx}" placeholder="예: 마나, 오크, 왕도..." onkeydown="addLbKeyword(event,${idx})" onkeyup="addLbKeyword(event,${idx})"><button onclick="addLbKeywordBtn(${idx})" class="tag-add-btn">＋</button></div>
         </div>
       </div>
@@ -3124,7 +3124,7 @@ function openThemeModal(){
   closeThemeModal();
   const ov=document.createElement('div');ov.id='theme-modal-overlay';
   ov.style.cssText='position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
-  let downOnOv=false;ov.onmousedown=e=>{downOnOv=(e.target===ov);};
+  let downOnOv=false;ov.onpointerdown=e=>{downOnOv=(e.target===ov);};
   ov.onclick=e=>{if(e.target===ov&&downOnOv)closeThemeModal();downOnOv=false;};
   const box=document.createElement('div');box.className='gist-modal';
   box.style.cssText='width:100%;max-width:380px;max-height:86vh;overflow-y:auto;gap:8px;';
@@ -3416,7 +3416,7 @@ function openLabelModal(){
   const cur=(proj.labels&&typeof proj.labels==='object'&&!Array.isArray(proj.labels))?proj.labels:{};
   const ov=document.createElement('div');ov.id='label-modal-overlay';
   ov.style.cssText='position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
-  let downOnOv=false;ov.onmousedown=e=>{downOnOv=(e.target===ov);};
+  let downOnOv=false;ov.onpointerdown=e=>{downOnOv=(e.target===ov);};
   ov.onclick=e=>{if(e.target===ov&&downOnOv)closeLabelModal();downOnOv=false;};
   const box=document.createElement('div');
   box.className='lf-win';box.style.cssText='width:100%;max-width:560px;max-height:84vh;display:flex;flex-direction:column;padding:16px;';
@@ -3564,7 +3564,7 @@ function openCharExportModal(){
   closeCharExportModal();
   const mk=(tag,css,txt)=>{const d=document.createElement(tag);if(css)d.style.cssText=css;if(txt!==undefined)d.textContent=txt;return d;};
   const ov=mk('div','position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;');ov.id='char-export-overlay';
-  let downOnOv=false;ov.onmousedown=e=>{downOnOv=(e.target===ov);};
+  let downOnOv=false;ov.onpointerdown=e=>{downOnOv=(e.target===ov);};
   ov.onclick=e=>{if(e.target===ov&&downOnOv)closeCharExportModal();downOnOv=false;};
   const box=mk('div','width:100%;max-width:420px;max-height:86vh;display:flex;flex-direction:column;gap:8px;padding:16px;');box.className='lf-win';
   box.appendChild(mk('div','font-size:14px;color:var(--text);','📤 캐릭터 내보내기'));
@@ -3812,7 +3812,7 @@ function openCharImportModal(){
   const mk=(tag,css,txt)=>{const d=document.createElement(tag);if(css)d.style.cssText=css;if(txt!==undefined)d.textContent=txt;return d;};
   const ov=mk('div','position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;');ov.id='char-import-overlay';
   // 바깥을 '눌렀다 뗀' 경우에만 닫는다 (버튼을 누르는 도중 창 크기가 변해도 닫히지 않게)
-  let downOnOv=false;ov.onmousedown=e=>{downOnOv=(e.target===ov);};
+  let downOnOv=false;ov.onpointerdown=e=>{downOnOv=(e.target===ov);};
   ov.onclick=e=>{if(e.target===ov&&downOnOv)closeCharImportModal();downOnOv=false;};
   const box=mk('div','width:100%;max-width:520px;max-height:86vh;display:flex;flex-direction:column;gap:8px;padding:16px;');box.className='lf-win';
   box.appendChild(mk('div','font-size:14px;color:var(--text);','📥 캐릭터 가져오기'));
@@ -4088,7 +4088,7 @@ function openWikiModal(){
   saveCurrentProjectFromUI();
   const mk=(tag,css,txt)=>{const d=document.createElement(tag);if(css)d.style.cssText=css;if(txt!==undefined)d.textContent=txt;return d;};
   const ov=mk('div','position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:16px;');ov.id='wiki-modal-overlay';
-  let downOnOv=false;ov.onmousedown=e=>{downOnOv=(e.target===ov);};
+  let downOnOv=false;ov.onpointerdown=e=>{downOnOv=(e.target===ov);};
   ov.onclick=e=>{if(e.target===ov&&downOnOv)closeWikiModal();downOnOv=false;};
   const box=mk('div','width:100%;max-width:560px;max-height:86vh;display:flex;flex-direction:column;padding:16px;');box.className='lf-win';
   box.appendChild(mk('div','font-size:14px;color:var(--text);margin-bottom:4px;','📖 위키 설정 — 이 프로젝트만 적용'));
@@ -4526,9 +4526,10 @@ function showSlotPicker(slots, token, gistId){
   if(existing)existing.remove();
   const overlay=document.createElement('div');
   overlay.id='slot-picker-overlay';
-  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);padding:12px;overscroll-behavior:contain;';
   const box=document.createElement('div');
-  box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:360px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);overflow-y:auto;display:flex;flex-direction:column;gap:12px;';
+  box.className='lf-win';
+  box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:360px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;';
   box.innerHTML='<div style="font-family:Bebas Neue,sans-serif;font-size:18px;letter-spacing:3px;color:var(--accent);">버전 선택</div><div style="font-size:11px;color:var(--muted);">불러올 버전을 선택해봐. 현재 데이터는 덮어씌워져!</div>';
   slots.forEach((slot,i)=>{
     const t=slot.savedAt?new Date(slot.savedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'알 수 없음';
@@ -5017,18 +5018,24 @@ function mobSwitchTab(name, btn){
     if(ab)ab.classList.add('mob-preview-open');
     switchRightPane(name);
     if(name === 'preview') updatePreview();
-    if(isMobile())window.scrollTo(0,0);
   } else {
     document.querySelector('.preview-area').classList.remove('mob-active');
     if(ab)ab.classList.remove('mob-preview-open');
     switchTab(name);
   }
+  if(isMobile())window.scrollTo(0,0);
   document.querySelectorAll('.mob-tab-btn').forEach(b=>b.classList.remove('active'));
   if(btn) btn.classList.add('active');
 }
 
 function mobSelectChar(id){
   if(!id) return;
+  const ab=document.querySelector('.app-body');
+  if(ab&&ab.classList.contains('mob-preview-open')){
+    const proj=getProject();if(!proj)return;
+    proj.currentCharId=id;saveAll();renderSidebar();renderCharEditor();
+    return;
+  }
   selectCharacter(id);
 }
 function deleteCurrentMobileChar() {
@@ -5262,9 +5269,10 @@ function showDriveSlotPicker(slots){
   if(existing)existing.remove();
   const overlay=document.createElement('div');
   overlay.id='drive-slot-picker-overlay';
-  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:2000;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);padding:12px;overscroll-behavior:contain;';
   const box=document.createElement('div');
-  box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:380px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);overflow-y:auto;display:flex;flex-direction:column;gap:12px;';
+  box.className='lf-win';
+  box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:380px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;';
   box.innerHTML='<div style="font-family:Bebas Neue,sans-serif;font-size:18px;letter-spacing:3px;color:var(--accent);">DRIVE 슬롯 선택</div><div style="font-size:11px;color:var(--muted);">Drive는 큰 데이터까지 포함한 전체 슬롯이야. 불러오면 현재 데이터는 덮어씌워져.</div>';
   slots.forEach((slot,i)=>{
     const t=slot.savedAt?new Date(slot.savedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'알 수 없음';
@@ -5292,6 +5300,7 @@ function showDriveSlotPicker(slots){
   cancel.onclick=()=>overlay.remove();
   box.appendChild(cancel);
   overlay.appendChild(box);
+  overlay.onclick=(e)=>{if(e.target===overlay)overlay.remove();};
   document.body.appendChild(overlay);
 }
 

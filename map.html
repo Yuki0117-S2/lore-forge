@@ -697,7 +697,7 @@ function renderGroupCategories(meta) {
   });
 
   let html = '';
-  let catNum = 5;
+  let catNum = 6;   // 정적 카테고리 01~05 다음 번호부터
 
   for (const gk of groupKeys) {
     const g = groups[gk];
@@ -1038,6 +1038,7 @@ async function loadAutoPrompt() {
   populateDbgSelectors();
   setupDbgClick();
   loadAutoPrompt();
+  document.dispatchEvent(new Event('map:rendered'));   // 검색 개수 갱신
 })();
 
 /* ============ 검색 (DOM 필터 · 하이브리드) ============ */
@@ -1061,6 +1062,7 @@ async function loadAutoPrompt() {
   }
   updateTotal();
   setTimeout(updateTotal, 1500);   // 동적 렌더(비동기 로딩) 후 개수 갱신
+  document.addEventListener('map:rendered', updateTotal);   // 메타 로딩이 늦어도 렌더 직후 갱신
 
   function removeBadges(){
     badges.forEach(function(b){ if(b.parentNode) b.parentNode.removeChild(b); });

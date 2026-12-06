@@ -417,7 +417,7 @@ function renderContent() {
     block.id = 'chapter-' + i;
     
     // Chapter header
-    const titleEl = div.querySelector('[style*="font-size:24px"]');
+    const titleEl = div.querySelector('[style*="font-size:24px"], .chaptitle, .chaptitle2');
     const subtitleEl = div.querySelector('[style*="font-size:12px"]');
     const title = titleEl ? titleEl.textContent.trim() : `챕터 ${i+1}`;
     const subtitle = subtitleEl ? subtitleEl.textContent.trim() : '';
@@ -516,6 +516,7 @@ function jumpToChapter(chapterIndex) {
     // 윈도우가 아니라 contentArea 내부에서 스크롤을 굴려야 해!
     targetElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  closeTocMobile(); // 모바일: 목차에서 장을 누르면 목차 닫기
 }
 
 /* ============ 검색 (DOM 필터 · 하이브리드) ============ */

@@ -450,6 +450,21 @@
     #jump-nav{right:12px;bottom:68px;z-index:60;}
     #jump-nav button{width:44px;height:44px;font-size:14px;}
   }
+  /* ===== 저장소 로딩 덮개 & 상태 바 ===== */
+  .lf-boot-overlay{position:fixed;inset:0;z-index:950;background:rgba(26,21,32,0.88);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;}
+  .lf-boot-overlay.hidden{display:none!important;}
+  .lf-boot-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 24px;text-align:center;color:var(--text);font-size:12.5px;line-height:1.6;box-shadow:0 8px 28px rgba(0,0,0,0.35);}
+  .lf-boot-card b{color:var(--accent);display:block;font-size:13px;margin-bottom:4px;}
+  .lf-storage-box{border-top:1px solid var(--border);padding-top:10px;margin-top:2px;display:flex;flex-direction:column;gap:6px;font-size:10.5px;color:var(--muted);}
+  .lf-storage-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .lf-storage-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0;}
+  .lf-storage-dot.idb{background:#8888CC;}
+  .lf-storage-dot.warn{background:#BB6688;}
+  .lf-storage-actions{display:flex;gap:6px;flex-wrap:wrap;}
+  .lf-storage-btn{padding:4px 9px;border-radius:6px;border:1px solid rgba(136,136,204,0.45);background:rgba(136,136,204,0.12);color:var(--accent);font-family:'Noto Sans KR',sans-serif;font-size:10.5px;font-weight:600;cursor:pointer;}
+  .lf-storage-btn:hover{background:rgba(136,136,204,0.22);}
+  .lf-storage-btn.subtle{border-color:var(--border);background:transparent;color:var(--muted);font-weight:500;}
+  .lf-storage-btn.subtle:hover{border-color:var(--accent2);color:var(--accent2);}
 </style>
 <style id="lf-theme-css">
   /* ============================================================
@@ -846,6 +861,12 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
+<div id="lf-boot-overlay" class="lf-boot-overlay" aria-live="polite">
+  <div class="lf-boot-card">
+    <b>✦ LORE FORGE</b>
+    <span id="lf-boot-msg">저장소를 불러오는 중…</span>
+  </div>
+</div>
 
 <header class="header">
   <a class="back-lobby" href="lobby.html" title="로비로">‹</a>
@@ -904,6 +925,7 @@
       <button class="gist-btn gist-btn-connect" onclick="gistSaveConnection()" title="토큰·ID가 맞는지 Gist를 읽어서 확인한 뒤 이 기기에만 저장 (데이터는 안 받고 안 올림)">🔗 연결 저장</button>
     </div>
     <div class="gist-hint" id="gist-autosave-hint" style="text-align:center;"></div>
+    <div class="lf-storage-box" id="lf-storage-box-gist"></div>
     <div class="gist-btn-row">
       <button class="gist-btn gist-btn-cancel" onclick="closeGistModal()">닫기</button>
     </div>
@@ -938,6 +960,7 @@
       OAuth Authorized JavaScript origins에는 GitHub Pages 주소와 Electron 로컬 서버 주소를 둘 다 넣어줘.<br>
       예: <code>https://사용자명.github.io</code> / <code>http://127.0.0.1:47837</code>
     </div>
+    <div class="lf-storage-box" id="lf-storage-box-drive"></div>
   </div>
 </div>
 
@@ -3793,6 +3816,9 @@ function cioCollect(data){
 }
 // 현재 프로젝트에 캐릭터들을 새로 추가. 추가한 수를 돌려준다.
 function importCharacters(data){
+  if(typeof lfStore!=='undefined'&&(lfStore.getMode()==='blocked'||lfStore.isWriteLocked())){
+    throw new Error('저장소가 잠겨 있어 캐릭터를 저장할 수 없어. 페이지를 새로고침(F5)하거나 먼저 복구해 줘.');
+  }
   const proj=getProject();if(!proj)throw new Error('먼저 프로젝트를 만들어줘.');
   const chars=cioCollect(data);
   if(!chars.length)throw new Error('캐릭터로 읽을 수 있는 내용이 없어.');
@@ -3824,6 +3850,9 @@ function charImportReadFile(f){
 function handleCharImportFile(e){const f=e.target.files[0];e.target.value='';charImportReadFile(f);}
 function closeCharImportModal(){const o=document.getElementById('char-import-overlay');if(o)o.remove();}
 function openCharImportModal(){
+  if(typeof lfStore!=='undefined'&&(lfStore.getMode()==='blocked'||lfStore.isWriteLocked())){
+    showToast('⚠️ 저장소가 잠겨 있어. 새로고침(F5)하거나 먼저 복구해 줘.');return;
+  }
   if(!getProject()){showToast('먼저 프로젝트를 만들어!');return;}
   closeCharImportModal();
   const mk=(tag,css,txt)=>{const d=document.createElement(tag);if(css)d.style.cssText=css;if(txt!==undefined)d.textContent=txt;return d;};
@@ -4232,41 +4261,1062 @@ function applyStateFromSync(state){
   currentProjectId=state.currentProjectId||Object.keys(projects)[0]||null;
   if(state.customChips){customChips=state.customChips;saveCustomChips();}
   normalizeCustomChips();
-  try{localStorage.setItem('loreforge_v3',JSON.stringify({projects,currentProjectId,customChips}));}
-  catch(e){console.error('[LoreForge] 동기화 데이터 저장 실패:',e);}
   renderProjectDropdown();loadProjectUI();updatePreview();
+  return lfCommitUserLoad('동기화 데이터 저장 실패');
 }
 
-const LF_BACKUP_KEY='loreforge_v3_backups';
-const LF_BACKUP_LIMIT=5;
-function safetyBackup(reason){
-  try{
-    const cur=localStorage.getItem('loreforge_v3');
-    if(!cur)return;
-    let slots=[];
-    try{const raw=localStorage.getItem(LF_BACKUP_KEY);if(raw)slots=JSON.parse(raw);}catch(e){slots=[];}
-    if(!Array.isArray(slots))slots=[];
-    // 같은 데이터가 직전 슬롯과 동일하면 또 백업 안 함 (중복 방지)
-    if(slots.length&&slots[0]&&slots[0].data===cur)return;
-    slots.unshift({savedAt:new Date().toISOString(),reason:reason||'auto',data:cur});
-    if(slots.length>LF_BACKUP_LIMIT)slots=slots.slice(0,LF_BACKUP_LIMIT);
-    try{localStorage.setItem(LF_BACKUP_KEY,JSON.stringify(slots));}
-    catch(e){console.warn('[LoreForge] 백업 저장 실패 (용량?):',e);}
-  }catch(e){console.warn('[LoreForge] 백업 함수 오류:',e);}
+// 사용자가 확인을 거쳐 직접 고른 불러오기·가져오기 결과를 즉시 저장한다. 성공하면 true.
+// 쓰기 잠금(저장소 읽기 실패·손상 복구 실패·백업 복구 직후) 상태여도 저장하고, 성공하면 잠금을 풀어 평소처럼 쓰게 한다.
+// 저장소를 열 수 없는 안전 잠금(blocked) 상태에서는 옛 localStorage로 떨어지지 않도록 저장하지 않고 분명히 알린다.
+async function lfCommitUserLoad(errLabel){
+  if(lfStore.getMode()==='blocked'){
+    showNotice('저장소(IndexedDB)를 열 수 없어서 불러온 데이터를 저장하지 못했어.\n지금은 화면에만 보이는 상태야.\n\n페이지를 새로고침(F5)하거나 앱을 다시 실행한 뒤 다시 불러와 줘.',{danger:true,title:'⚠️ 저장되지 않음'});
+    return false;
+  }
+  const wasLocked=lfStore.isWriteLocked();
+  const ok=await lfStore.forceWriteImmediate({projects,currentProjectId,customChips},{bypassLock:true,errLabel:errLabel||'저장 실패'});
+  if(!ok){
+    showNotice('불러온 데이터를 저장하지 못했어.\n지금은 화면에만 보이는 상태야. F12 콘솔을 확인해 줘.',{danger:true,title:'⚠️ 저장 실패'});
+    return false;
+  }
+  if(wasLocked){
+    // 잠긴 상태에서 사용자가 직접 데이터를 바꿨으므로, 옛 비상 사본이 다음 시작 때 덮어쓰지 않게 지우고 평소 저장을 다시 켠다
+    lfStore.clearPending();
+    lfStore.unlockWrites();
+    lfSetEditorLocked(false);
+    startAutoSave();
+  }
+  lfRenderStorageUi();
+  return true;
 }
-function saveAll(){
-  saveCurrentProjectFromUI();
-  normalizeAllData();
+
+const LF_STORAGE_KEY='loreforge_v3';
+const LF_BACKUP_KEY='loreforge_v3_backups';
+const LF_PENDING_KEY='loreforge_v3_pending';
+const LF_PREMIGRATION_KEY='loreforge_v3_premigration';
+const LF_MODE_MARKER_KEY='loreforge_storage_mode';
+const LF_BACKUP_LIMIT=5;
+const LF_IDB_NAME='loreforge.v1';
+const LF_IDB_VERSION=1;
+const LF_IDB_OPEN_TIMEOUT_MS=10000;
+const LF_SAVE_DEBOUNCE_MS=200;
+const LF_CLEANUP_MIN_STARTS=5;
+const LF_CLEANUP_MIN_DAYS=7;
+
+// ===== 저장소 도우미 (IndexedDB + 안전한 자동 이사 · 비상 사본 · 폴백) =====
+const lfStore=(()=>{
+  let mode='local'; // 'idb' | 'local' | 'blocked'
+  let dbConn=null;
+  let dbOpening=null;
+  let writeLocked=true;
+  let seq=0;
+  let committedSeq=0;
+  let debounceTimer=null;
+  let writeChain=Promise.resolve();
+  let queuedDebounced=false;
+  let unsavedWarning=false;
+  let lastBackupData=null;
+  let inFlightBackupData=null;
+  let migrationMeta=null;
+  let initNotice=null;
+  let blockedReason=null;
+  let preHandledCorrupt=null;
+  let persistRequested=false;
+  let handlersInstalled=false;
+  let migratedJustNow=false;
+
+  function idbReq(req){
+    return new Promise((resolve,reject)=>{
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error||new Error('IndexedDB 요청 실패'));
+    });
+  }
+  function txDone(tx){
+    const p=new Promise((resolve,reject)=>{
+      tx.oncomplete=()=>resolve();
+      tx.onerror=()=>reject(tx.error||new Error('IndexedDB 트랜잭션 실패'));
+      tx.onabort=()=>reject(tx.error||new Error('IndexedDB 트랜잭션 중단'));
+    });
+    // 요청이 먼저 reject될 때 unhandled rejection 소음 방지
+    p.catch(()=>{});
+    return p;
+  }
+  function openTx(db,stores,txMode,strict){
+    if(strict){
+      try{return db.transaction(stores,txMode,{durability:'strict'});}
+      catch(e){/* strict durability 미지원 환경 폴백 */}
+    }
+    return db.transaction(stores,txMode);
+  }
+  function closeDB(){
+    if(dbConn){try{dbConn.close();}catch(e){}dbConn=null;}
+  }
+  function hasIdbModeMarker(){
+    try{return localStorage.getItem(LF_MODE_MARKER_KEY)==='idb';}catch(e){return false;}
+  }
+  function setIdbModeMarker(){
+    try{localStorage.setItem(LF_MODE_MARKER_KEY,'idb');}catch(e){}
+  }
+  function openDB(){
+    if(dbConn)return Promise.resolve(dbConn);
+    if(dbOpening)return dbOpening;
+    dbOpening=new Promise((resolve,reject)=>{
+      if(typeof indexedDB==='undefined'||!indexedDB){
+        reject(new Error('IndexedDB를 사용할 수 없어'));return;
+      }
+      let settled=false;
+      const timeoutMs=(typeof window!=='undefined'&&Number(window.__lfIdbOpenTimeoutMs)>0)?Number(window.__lfIdbOpenTimeoutMs):LF_IDB_OPEN_TIMEOUT_MS;
+      const timer=setTimeout(()=>{
+        if(settled)return;
+        settled=true;
+        reject(new Error('IndexedDB 열기 시간이 초과됐어 ('+timeoutMs+'ms)'));
+      },timeoutMs);
+      const finish=(ok,val)=>{
+        if(settled)return;
+        settled=true;
+        clearTimeout(timer);
+        if(ok)resolve(val);else reject(val);
+      };
+      let req;
+      try{req=indexedDB.open(LF_IDB_NAME,LF_IDB_VERSION);}
+      catch(e){finish(false,e);return;}
+      req.onupgradeneeded=()=>{
+        const db=req.result;
+        if(!db.objectStoreNames.contains('state'))db.createObjectStore('state');
+        if(!db.objectStoreNames.contains('backups'))db.createObjectStore('backups',{autoIncrement:true});
+        if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');
+        if(!db.objectStoreNames.contains('legacy'))db.createObjectStore('legacy');
+        if(!db.objectStoreNames.contains('materials'))db.createObjectStore('materials',{keyPath:'id'});
+      };
+      req.onblocked=()=>{
+        console.warn('[LoreForge] IndexedDB 업그레이드가 다른 탭 때문에 대기 중이야.');
+      };
+      req.onsuccess=()=>{
+        const db=req.result;
+        if(settled){try{db.close();}catch(e){}return;}
+        db.onversionchange=()=>{
+          console.warn('[LoreForge] 다른 탭에서 DB 버전이 바뀌어 연결을 닫아.');
+          try{db.close();}catch(e){}
+          if(dbConn===db)dbConn=null;
+        };
+        db.onclose=()=>{if(dbConn===db)dbConn=null;};
+        dbConn=db;
+        finish(true,db);
+      };
+      req.onerror=()=>finish(false,req.error||new Error('IndexedDB 열기 실패'));
+    }).finally(()=>{dbOpening=null;});
+    return dbOpening;
+  }
+  async function sha256Optional(text){
+    try{
+      if(!globalThis.crypto||!globalThis.crypto.subtle)return null;
+      const buf=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(text)));
+      return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('');
+    }catch(e){return null;}
+  }
+  function countStats(obj){
+    const projs=(obj&&obj.projects&&typeof obj.projects==='object')?obj.projects:{};
+    const ids=Object.keys(projs);
+    let chars=0;
+    ids.forEach(id=>{const p=projs[id];if(p&&Array.isArray(p.characters))chars+=p.characters.length;});
+    return {projectCount:ids.length,charCount:chars};
+  }
+  function canonicalState(obj){
+    return {
+      projects:(obj&&obj.projects&&typeof obj.projects==='object')?obj.projects:{},
+      currentProjectId:(obj&&obj.currentProjectId)||null,
+      customChips:(obj&&obj.customChips&&typeof obj.customChips==='object')?obj.customChips:{}
+    };
+  }
+  function cloneState(obj){
+    return JSON.parse(JSON.stringify(canonicalState(obj)));
+  }
+  function parseBackupSlots(raw){
+    if(!raw)return [];
+    try{
+      const arr=JSON.parse(raw);
+      if(!Array.isArray(arr))return [];
+      return arr.filter(s=>s&&typeof s==='object'&&typeof s.data==='string').slice(0,LF_BACKUP_LIMIT);
+    }catch(e){return [];}
+  }
+  function readPending(){
+    try{
+      const raw=localStorage.getItem(LF_PENDING_KEY);
+      if(!raw)return null;
+      const p=JSON.parse(raw);
+      if(!p||typeof p!=='object'||typeof p.data!=='string'||!Number.isFinite(Number(p.seq)))return null;
+      return {seq:Number(p.seq),savedAt:p.savedAt||'',data:p.data};
+    }catch(e){return null;}
+  }
+  function clearPendingIfStale(targetSeq){
+    try{
+      const p=readPending();
+      if(!p)return;
+      if(targetSeq===undefined||p.seq<=targetSeq){
+        localStorage.removeItem(LF_PENDING_KEY);
+      }
+    }catch(e){}
+  }
+  function writePendingSync(){
+    if(mode!=='idb'||writeLocked)return true;
+    const hasPendingWork=(debounceTimer!==null)||(seq>committedSeq);
+    if(!hasPendingWork)return true;
+    try{
+      if(projects&&Object.keys(projects).length>0){
+        saveCurrentProjectFromUI();
+        normalizeAllData();
+      }
+      const data=JSON.stringify(canonicalState({projects,currentProjectId,customChips}));
+      localStorage.setItem(LF_PENDING_KEY,JSON.stringify({seq,savedAt:new Date().toISOString(),data}));
+      return true;
+    }catch(e){
+      console.error('[LoreForge] 비상 사본(pending) 저장 실패:',e);
+      unsavedWarning=true;
+      lfRenderStorageUi();
+      return false;
+    }
+  }
+  function installLifecycleHandlers(){
+    if(handlersInstalled||typeof window==='undefined')return;
+    handlersInstalled=true;
+    window.addEventListener('pagehide',()=>{writePendingSync();});
+    if(typeof document!=='undefined'){
+      document.addEventListener('visibilitychange',()=>{
+        if(document.visibilityState==='hidden')writePendingSync();
+      });
+    }
+    window.addEventListener('beforeunload',(e)=>{
+      if(mode!=='idb'||writeLocked)return;
+      // beforeunload가 pagehide보다 먼저 발생하므로 여기서 먼저 비상 사본 쓰기 시도
+      const ok=writePendingSync();
+      if(!ok||unsavedWarning){
+        // Electron에서는 will-prevent-unload 핸들러가 없어 preventDefault() 시 창이 안 닫히므로 웹판에서만 차단
+        if(window.location.origin!==ELECTRON_LOCAL_ORIGIN){
+          e.preventDefault();
+          e.returnValue='';
+        }
+      }
+    });
+  }
+  async function writeStateRecord(stateObj,targetSeq,savedAt){
+    const db=await openDB();
+    const tx=openTx(db,['state'],'readwrite',false);
+    const done=txDone(tx);
+    tx.objectStore('state').put({
+      projects:stateObj.projects,
+      currentProjectId:stateObj.currentProjectId,
+      customChips:stateObj.customChips,
+      savedAt:savedAt||new Date().toISOString(),
+      seq:targetSeq
+    },'main');
+    await done;
+  }
+  async function writeStateWithRetry(stateObj,targetSeq,savedAt,errLabel){
+    // M1: 이미 더 최신 seq가 기록됐으면 낡은 스냅샷으로 덮어쓰지 않음
+    if(targetSeq<=committedSeq)return true;
+    const delays=[0,100,300];
+    let lastErr=null;
+    for(let i=0;i<delays.length;i++){
+      if(delays[i]>0)await new Promise(r=>setTimeout(r,delays[i]));
+      if(targetSeq<=committedSeq)return true;
+      try{
+        await writeStateRecord(stateObj,targetSeq,savedAt);
+        committedSeq=Math.max(committedSeq,targetSeq);
+        clearPendingIfStale(committedSeq);
+        if(seq<=committedSeq&&unsavedWarning){
+          unsavedWarning=false;
+          lfRenderStorageUi();
+        }
+        return true;
+      }catch(e){
+        lastErr=e;
+        console.warn('[LoreForge] IndexedDB 저장 재시도('+(i+1)+'/3):',e);
+      }
+    }
+    unsavedWarning=true;
+    lfRenderStorageUi();
+    console.error('[LoreForge] '+(errLabel||'저장 실패! 데이터가 디스크에 반영되지 않았어')+':',lastErr);
+    if(typeof showToast==='function')showToast('⚠️ 저장 실패! 브라우저 콘솔 확인');
+    return false;
+  }
+  function enqueue(fn){
+    const job=writeChain.catch(()=>{}).then(fn);
+    writeChain=job;
+    return job;
+  }
+  function flushDebouncedToQueue(){
+    if(queuedDebounced)return;
+    queuedDebounced=true;
+    enqueue(async()=>{
+      queuedDebounced=false;
+      if(mode!=='idb'||writeLocked)return;
+      const targetSeq=seq;
+      if(targetSeq<=committedSeq)return;
+      const snap=cloneState({projects,currentProjectId,customChips});
+      await writeStateWithRetry(snap,targetSeq,new Date().toISOString());
+    });
+  }
+  function scheduleSave(stateObj,opts){
+    if(writeLocked)return Promise.resolve(false);
+    const immediate=!!(opts&&opts.immediate);
+    const errLabel=(opts&&opts.errLabel)||'저장 실패! 데이터가 디스크에 반영되지 않았어';
+    if(mode!=='idb'){
+      try{
+        localStorage.setItem(LF_STORAGE_KEY,JSON.stringify(canonicalState(stateObj)));
+        return Promise.resolve(true);
+      }catch(e){
+        console.error('[LoreForge] '+errLabel+':',e);
+        if(typeof showToast==='function')showToast('⚠️ 저장 실패! 브라우저 콘솔 확인');
+        return Promise.resolve(false);
+      }
+    }
+    seq+=1;
+    const mySeq=seq;
+    if(debounceTimer){clearTimeout(debounceTimer);debounceTimer=null;}
+    if(immediate){
+      const snap=cloneState(stateObj);
+      const savedAt=new Date().toISOString();
+      return enqueue(()=>writeStateWithRetry(snap,mySeq,savedAt,errLabel));
+    }
+    debounceTimer=setTimeout(()=>{
+      debounceTimer=null;
+      flushDebouncedToQueue();
+    },LF_SAVE_DEBOUNCE_MS);
+    return Promise.resolve(true);
+  }
+  async function writeBackupRecord(curJson,reason){
+    const db=await openDB();
+    const tx=openTx(db,['backups'],'readwrite',false);
+    const done=txDone(tx);
+    const store=tx.objectStore('backups');
+    store.add({savedAt:new Date().toISOString(),reason:reason||'auto',data:curJson});
+    const keysReq=store.getAllKeys();
+    keysReq.onsuccess=()=>{
+      const keys=keysReq.result;
+      if(Array.isArray(keys)&&keys.length>LF_BACKUP_LIMIT){
+        const excess=keys.length-LF_BACKUP_LIMIT;
+        for(let i=0;i<excess;i++)store.delete(keys[i]);
+      }
+    };
+    await done;
+  }
+  function queueBackup(reason,syncNow){
+    if(mode==='blocked')return Promise.resolve(false);
+    if(mode!=='idb'){
+      try{
+        const cur=localStorage.getItem(LF_STORAGE_KEY);
+        if(!cur)return Promise.resolve(false);
+        let slots=parseBackupSlots(localStorage.getItem(LF_BACKUP_KEY));
+        if(slots.length&&slots[0]&&slots[0].data===cur)return Promise.resolve(false);
+        slots.unshift({savedAt:new Date().toISOString(),reason:reason||'auto',data:cur});
+        if(slots.length>LF_BACKUP_LIMIT)slots=slots.slice(0,LF_BACKUP_LIMIT);
+        try{localStorage.setItem(LF_BACKUP_KEY,JSON.stringify(slots));return Promise.resolve(true);}
+        catch(e){console.warn('[LoreForge] 백업 저장 실패 (용량?):',e);return Promise.resolve(false);}
+      }catch(e){console.warn('[LoreForge] 백업 함수 오류:',e);return Promise.resolve(false);}
+    }
+    if(!projects||Object.keys(projects).length===0)return Promise.resolve(false);
+    let cur;
+    try{cur=JSON.stringify(canonicalState({projects,currentProjectId,customChips}));}
+    catch(e){console.warn('[LoreForge] 백업 직렬화 오류:',e);return Promise.resolve(false);}
+    if(!cur||cur===lastBackupData||cur===inFlightBackupData)return Promise.resolve(false);
+    inFlightBackupData=cur;
+    const job=enqueue(async()=>{
+      try{
+        await writeBackupRecord(cur,reason);
+        lastBackupData=cur;
+        return true;
+      }catch(e){
+        console.warn('[LoreForge] IndexedDB 백업 저장 실패:',e);
+        return false;
+      }finally{
+        if(inFlightBackupData===cur)inFlightBackupData=null;
+      }
+    });
+    return syncNow?job:Promise.resolve(true);
+  }
+  async function countBackups(){
+    if(mode!=='idb')return parseBackupSlots(localStorage.getItem(LF_BACKUP_KEY)).length;
+    const db=await openDB();
+    const tx=openTx(db,['backups'],'readonly',false);
+    const done=txDone(tx);
+    const n=await idbReq(tx.objectStore('backups').count());
+    await done;
+    return Number(n)||0;
+  }
+  async function readBackups(){
+    if(mode!=='idb')return parseBackupSlots(localStorage.getItem(LF_BACKUP_KEY));
+    const db=await openDB();
+    const tx=openTx(db,['backups'],'readonly',false);
+    const done=txDone(tx);
+    const rows=await idbReq(tx.objectStore('backups').getAll());
+    await done;
+    // 자동 증가 키는 오래된 것→최신 순이므로, UI/콘솔 호환을 위해 최신이 [0]이 되도록 역순 반환
+    return Array.isArray(rows)?rows.slice().reverse():[];
+  }
+  async function refreshLastBackupCache(){
+    try{
+      const rows=await readBackups();
+      lastBackupData=(rows.length&&rows[0]&&typeof rows[0].data==='string')?rows[0].data:null;
+    }catch(e){lastBackupData=null;}
+  }
+  async function putMeta(key,val){
+    const db=await openDB();
+    const tx=openTx(db,['meta'],'readwrite',false);
+    const done=txDone(tx);
+    tx.objectStore('meta').put(val,key);
+    await done;
+  }
+  async function getMeta(key){
+    const db=await openDB();
+    const tx=openTx(db,['meta'],'readonly',false);
+    const done=txDone(tx);
+    const val=await idbReq(tx.objectStore('meta').get(key));
+    await done;
+    return val||null;
+  }
+  async function getLegacy(key){
+    const db=await openDB();
+    const tx=openTx(db,['legacy'],'readonly',false);
+    const done=txDone(tx);
+    const val=await idbReq(tx.objectStore('legacy').get(key));
+    await done;
+    return val!==undefined?val:null;
+  }
+  async function readStateRecord(){
+    const db=await openDB();
+    const tx=openTx(db,['state'],'readonly',false);
+    const done=txDone(tx);
+    const val=await idbReq(tx.objectStore('state').get('main'));
+    await done;
+    return val||null;
+  }
+  async function readStateRecordWithRetry(){
+    const delays=[0,100,300];
+    let lastErr=null;
+    for(let i=0;i<delays.length;i++){
+      if(delays[i]>0)await new Promise(r=>setTimeout(r,delays[i]));
+      try{return await readStateRecord();}
+      catch(e){lastErr=e;console.warn('[LoreForge] IndexedDB 읽기 재시도('+(i+1)+'/3):',e);}
+    }
+    throw lastErr||new Error('IndexedDB 읽기 실패');
+  }
+  function tryRequestWebPersist(){
+    if(persistRequested)return;
+    persistRequested=true;
+    try{
+      if(typeof window==='undefined')return;
+      if(window.location.origin===ELECTRON_LOCAL_ORIGIN)return;
+      if(window.location.protocol==='file:')return;
+      if(navigator&&navigator.storage&&typeof navigator.storage.persist==='function'){
+        const check=(typeof navigator.storage.persisted==='function')
+          ?navigator.storage.persisted().catch(()=>false)
+          :Promise.resolve(false);
+        check.then(already=>{if(!already)return navigator.storage.persist();}).catch(()=>{});
+      }
+    }catch(e){}
+  }
+  async function runMigrationFromLocal(raw,backupsRaw,forceRetry){
+    let parsed;
+    try{parsed=JSON.parse(raw);}
+    catch(e){
+      // 손상된 localStorage: 기존 손상 처리(원본 보관 → 백업 복구) 먼저 실행
+      console.error('[LoreForge] 이사 전 localStorage 손상 감지:',e);
+      console.error('[LoreForge] 손상된 원본:',raw);
+      const corruptKept=keepCorruptRawLocal();
+      const recovered=tryAutoRecoverFromBackupLocal();
+      if(!recovered){
+        // 복구 실패 시 이사 중단 → 기존 손상 안내 상태로 멈춤
+        preHandledCorrupt={corruptKept,recovered:false,reason:'corrupt-unrecoverable',error:e};
+        mode='local';
+        return {ok:false,reason:'corrupt-unrecoverable'};
+      }
+      preHandledCorrupt={corruptKept,recovered:true,reason:'recovered',error:e};
+      raw=localStorage.getItem(LF_STORAGE_KEY)||'';
+      try{parsed=JSON.parse(raw);}
+      catch(e2){
+        preHandledCorrupt={corruptKept,recovered:false,reason:'corrupt-after-recover',error:e2};
+        mode='local';
+        return {ok:false,reason:'corrupt-after-recover'};
+      }
+    }
+    const canon=canonicalState(parsed);
+    const stats=countStats(canon);
+    const slots=parseBackupSlots(backupsRaw);
+    const now=new Date().toISOString();
+    const hash=await sha256Optional(raw);
+    const db=await openDB();
+
+    // 4단계: 단일 트랜잭션(strict 요청, 미지원 시 폴백)으로 함께 기록
+    const tx=openTx(db,['legacy','state','backups','meta'],'readwrite',true);
+    const done=txDone(tx);
+    tx.objectStore('legacy').put(raw,LF_STORAGE_KEY);
+    tx.objectStore('legacy').put(backupsRaw||'',LF_BACKUP_KEY);
+    tx.objectStore('state').put({
+      projects:canon.projects,
+      currentProjectId:canon.currentProjectId,
+      customChips:canon.customChips,
+      savedAt:now,
+      seq:0
+    },'main');
+    const bStore=tx.objectStore('backups');
+    bStore.clear();
+    // 오래된 것→최신 순으로 넣어 자동 증가 키가 클수록 최신이 되게 함
+    for(let i=slots.length-1;i>=0;i--){
+      bStore.add({savedAt:slots[i].savedAt||now,reason:slots[i].reason||'migrated',data:slots[i].data});
+    }
+    const copiedMeta={
+      status:'copied',
+      migratedAt:now,
+      firstVerifiedAt:null,
+      verifiedStarts:0,
+      sha256:hash,
+      projectCount:stats.projectCount,
+      charCount:stats.charCount,
+      backupCount:slots.length,
+      freshUser:false,
+      retried:!!forceRetry
+    };
+    tx.objectStore('meta').put(copiedMeta,'migration');
+    await done;
+
+    // 5단계: 새로 읽어 글자 그대로(===) 대조 (백업 내용 포함)
+    const vtx=openTx(db,['legacy','state','backups'],'readonly',false);
+    const vDone=txDone(vtx);
+    const [rLegacyMain,rLegacyBackups,rState,rBackups]=await Promise.all([
+      idbReq(vtx.objectStore('legacy').get(LF_STORAGE_KEY)),
+      idbReq(vtx.objectStore('legacy').get(LF_BACKUP_KEY)),
+      idbReq(vtx.objectStore('state').get('main')),
+      idbReq(vtx.objectStore('backups').getAll())
+    ]);
+    await vDone;
+
+    const expectedStateStr=JSON.stringify(canon);
+    const actualStateStr=rState?JSON.stringify(canonicalState(rState)):'';
+    const actualStats=rState?countStats(rState):{projectCount:-1,charCount:-1};
+    const actualBackupsArr=Array.isArray(rBackups)?rBackups:[];
+
+    const mismatches=[];
+    if(actualStateStr!==expectedStateStr)mismatches.push('state-mismatch');
+    if(rLegacyMain!==raw)mismatches.push('legacy-main-mismatch');
+    if(rLegacyBackups!==(backupsRaw||''))mismatches.push('legacy-backups-mismatch');
+    if(actualStats.projectCount!==stats.projectCount)mismatches.push('project-count-mismatch');
+    if(actualStats.charCount!==stats.charCount)mismatches.push('char-count-mismatch');
+    if(actualBackupsArr.length!==slots.length){
+      mismatches.push('backup-count-mismatch');
+    }else{
+      for(let i=0;i<slots.length;i++){
+        const expectedData=slots[slots.length-1-i].data;
+        if(!actualBackupsArr[i]||actualBackupsArr[i].data!==expectedData){
+          mismatches.push('backup-data-mismatch');
+          break;
+        }
+      }
+    }
+
+    if(mismatches.length>0){
+      const failedMeta=Object.assign({},copiedMeta,{status:'failed',error:mismatches.join(', ')});
+      await putMeta('migration',failedMeta);
+      migrationMeta=failedMeta;
+      mode='local';
+      console.error('[LoreForge] IndexedDB 이사 대조 불일치 → localStorage 모드로 계속:',mismatches);
+      return {ok:false,reason:'verify-failed',mismatches};
+    }
+
+    // 6단계: 일치 → verified 전환 + localStorage 표식 기록
+    const verifiedMeta=Object.assign({},copiedMeta,{
+      status:'verified',
+      firstVerifiedAt:now,
+      verifiedStarts:1
+    });
+    await putMeta('migration',verifiedMeta);
+    migrationMeta=verifiedMeta;
+    migratedJustNow=true;
+    setIdbModeMarker();
+    mode='idb';
+    seq=0;committedSeq=0;
+    console.log('[LoreForge] ✅ IndexedDB 이사 및 검증 완료 (프로젝트 '+stats.projectCount+'개 · 캐릭터 '+stats.charCount+'명 · 백업 '+slots.length+'개)');
+    return {ok:true,status:'verified',stats};
+  }
+  async function initAndMigrate(){
+    installLifecycleHandlers();
+    preHandledCorrupt=null;
+    initNotice=null;
+    blockedReason=null;
+    migratedJustNow=false;
+    const alreadyOnIdb=hasIdbModeMarker();
+    try{
+      await openDB();
+    }catch(e){
+      if(alreadyOnIdb){
+        // S1: 이미 IDB로 이사 끝난 기기면 절대 localStorage 옛 데이터로 떨어지지 않음
+        console.error('[LoreForge] 이사 완료 기기에서 IndexedDB 열기 실패 → 안전 잠금 모드:',e);
+        mode='blocked';
+        blockedReason='idb-open-failed';
+        return {mode:'blocked',reason:'idb-open-failed',error:e};
+      }
+      console.warn('[LoreForge] IndexedDB 열기 실패 → localStorage 모드로 실행:',e);
+      mode='local';
+      initNotice='브라우저에서 IndexedDB를 열 수 없어 기존 저장 방식(localStorage)으로 실행했어.';
+      return {mode:'local',reason:'idb-unavailable'};
+    }
+    try{
+      const meta=await getMeta('migration');
+      migrationMeta=meta;
+      // verified 또는 cleaned 상태면 이미 이사 완료 → 바로 평소 시작
+      if(meta&&(meta.status==='verified'||meta.status==='cleaned')){
+        mode='idb';
+        setIdbModeMarker();
+        tryRequestWebPersist();
+        return {mode:'idb',status:meta.status};
+      }
+      if(meta&&meta.status==='failed'){
+        if(alreadyOnIdb){
+          mode='blocked';
+          blockedReason='idb-meta-mismatch';
+          return {mode:'blocked',reason:'idb-meta-mismatch'};
+        }
+        mode='local';
+        console.warn('[LoreForge] 이전 IndexedDB 이사가 실패(failed) 상태라 localStorage 모드를 유지해. 재시도: loreForgeDebug.retryMigration()');
+        return {mode:'local',status:'failed'};
+      }
+      if(alreadyOnIdb&&(!meta||meta.status==='copied')){
+        // S1: 표식은 idb인데 meta가 비정상인 경우(사이트 데이터 일부 유실 등) 조용히 옛 데이터로 가지 않고 경고
+        console.error('[LoreForge] IDB 표식은 있지만 메타 상태가 비정상이야:',meta);
+        mode='blocked';
+        blockedReason='idb-meta-missing';
+        return {mode:'blocked',reason:'idb-meta-missing'};
+      }
+      const raw=localStorage.getItem(LF_STORAGE_KEY);
+      const backupsRaw=localStorage.getItem(LF_BACKUP_KEY)||'';
+      if(!raw){
+        const now=new Date().toISOString();
+        const orphanSlots=parseBackupSlots(backupsRaw);
+        // M4: loreforge_v3 없이 백업 키만 남아 있으면 legacy/backups에 복사해 유실 방지
+        if(backupsRaw){
+          const db=await openDB();
+          const tx=openTx(db,['legacy','backups','meta'],'readwrite',true);
+          const done=txDone(tx);
+          tx.objectStore('legacy').put('',LF_STORAGE_KEY);
+          tx.objectStore('legacy').put(backupsRaw,LF_BACKUP_KEY);
+          const bStore=tx.objectStore('backups');
+          bStore.clear();
+          for(let i=orphanSlots.length-1;i>=0;i--){
+            bStore.add({savedAt:orphanSlots[i].savedAt||now,reason:orphanSlots[i].reason||'migrated',data:orphanSlots[i].data});
+          }
+          const orphanMeta={
+            status:'verified',
+            migratedAt:now,
+            firstVerifiedAt:now,
+            verifiedStarts:1,
+            sha256:null,
+            projectCount:0,
+            charCount:0,
+            backupCount:orphanSlots.length,
+            freshUser:false
+          };
+          tx.objectStore('meta').put(orphanMeta,'migration');
+          await done;
+          migrationMeta=orphanMeta;
+        }else{
+          const freshMeta={
+            status:'verified',
+            migratedAt:now,
+            firstVerifiedAt:now,
+            verifiedStarts:1,
+            sha256:null,
+            projectCount:0,
+            charCount:0,
+            backupCount:0,
+            freshUser:true
+          };
+          await putMeta('migration',freshMeta);
+          migrationMeta=freshMeta;
+        }
+        migratedJustNow=true;
+        setIdbModeMarker();
+        mode='idb';
+        seq=0;committedSeq=0;
+        tryRequestWebPersist();
+        return {mode:'idb',status:'fresh'};
+      }
+      const res=await runMigrationFromLocal(raw,backupsRaw,false);
+      if(res.ok)tryRequestWebPersist();
+      return Object.assign({mode},res);
+    }catch(e){
+      if(alreadyOnIdb){
+        console.error('[LoreForge] 이사 완료 기기에서 IndexedDB 초기화 예외 → 안전 잠금 모드:',e);
+        mode='blocked';
+        blockedReason='idb-init-exception';
+        return {mode:'blocked',reason:'idb-init-exception',error:e};
+      }
+      console.error('[LoreForge] IndexedDB 이사 중 오류 → localStorage 모드로 계속:',e);
+      mode='local';
+      initNotice='IndexedDB 초기화 중 오류가 있어 기존 저장 방식(localStorage)으로 실행했어.';
+      return {mode:'local',reason:'migration-exception',error:e};
+    }
+  }
+  async function recordNormalVerifiedStart(){
+    if(mode!=='idb'||!migrationMeta)return;
+    try{
+      if(migratedJustNow){
+        sessionStorage.setItem('lf_verified_start_counted','1');
+        return;
+      }
+      if(sessionStorage.getItem('lf_verified_start_counted'))return;
+      sessionStorage.setItem('lf_verified_start_counted','1');
+      const nextMeta=Object.assign({},migrationMeta,{
+        verifiedStarts:(Number(migrationMeta.verifiedStarts)||0)+1,
+        firstVerifiedAt:migrationMeta.firstVerifiedAt||migrationMeta.migratedAt||new Date().toISOString()
+      });
+      migrationMeta=nextMeta;
+      await putMeta('migration',nextMeta);
+    }catch(e){console.warn('[LoreForge] 시작 횟수 갱신 실패:',e);}
+  }
+  async function loadFromIdb(){
+    const rec=await readStateRecordWithRetry();
+    const idbSeq=rec&&Number.isFinite(Number(rec.seq))?Number(rec.seq):0;
+    const pending=readPending();
+    let chosen=rec;
+    let adoptedPending=false;
+    if(pending){
+      if(pending.seq>idbSeq){
+        let parsedPending=null;
+        try{parsedPending=JSON.parse(pending.data);}catch(e){console.warn('[LoreForge] 비상 사본(pending) 파싱 실패:',e);}
+        if(parsedPending&&typeof parsedPending==='object'){
+          const canon=canonicalState(parsedPending);
+          const savedAt=pending.savedAt||new Date().toISOString();
+          try{
+            await writeStateRecord(canon,pending.seq,savedAt);
+            localStorage.removeItem(LF_PENDING_KEY);
+            chosen=Object.assign({},canon,{savedAt,seq:pending.seq});
+            seq=pending.seq;committedSeq=pending.seq;
+            adoptedPending=true;
+            console.log('[LoreForge] ✅ 비상 사본(pending, seq '+pending.seq+')을 IndexedDB에 반영했어.');
+          }catch(e){
+            // M5: 반영 쓰기가 실패해도 seq가 겹치지 않게 pending.seq로 이어받고 메모리 기준으로 채택
+            console.warn('[LoreForge] 비상 사본(pending) IDB 반영 실패 → 메모리 기준 채택 및 seq 유지:',e);
+            chosen=Object.assign({},canon,{savedAt,seq:pending.seq});
+            seq=Math.max(idbSeq,pending.seq);
+            committedSeq=idbSeq;
+            unsavedWarning=true;
+            adoptedPending=true;
+          }
+        }
+      }else{
+        clearPendingIfStale(idbSeq);
+      }
+    }
+    if(!adoptedPending){
+      seq=idbSeq;committedSeq=idbSeq;
+    }
+    await refreshLastBackupCache();
+    return chosen;
+  }
+  function hasOldLocalKeys(){
+    try{
+      return !!(localStorage.getItem(LF_STORAGE_KEY)||localStorage.getItem(LF_BACKUP_KEY));
+    }catch(e){return false;}
+  }
+  async function hasLegacyInIdb(){
+    if(mode!=='idb')return false;
+    try{
+      const a=await getLegacy(LF_STORAGE_KEY);
+      const b=await getLegacy(LF_BACKUP_KEY);
+      return !!(a||b);
+    }catch(e){return false;}
+  }
+  function getCleanupEligibility(){
+    const oldKeys=hasOldLocalKeys();
+    const meta=migrationMeta||{};
+    const starts=Number(meta.verifiedStarts)||0;
+    const baseMs=meta.firstVerifiedAt?Date.parse(meta.firstVerifiedAt):NaN;
+    const elapsedDays=Number.isFinite(baseMs)?Math.max(0,(Date.now()-baseMs)/(1000*60*60*24)):0;
+    const needsCleanup=(mode==='idb'&&meta.status==='verified'&&oldKeys);
+    const ready=needsCleanup&&(starts>=LF_CLEANUP_MIN_STARTS&&elapsedDays>=LF_CLEANUP_MIN_DAYS);
+    return {needsCleanup,ready,starts,minStarts:LF_CLEANUP_MIN_STARTS,elapsedDays:Math.floor(elapsedDays),minDays:LF_CLEANUP_MIN_DAYS,oldKeys};
+  }
+  async function cleanupOldLocalStorage(){
+    const el=getCleanupEligibility();
+    if(!el.ready)return {ok:false,reason:'not-ready',eligibility:el};
+    // M4: IndexedDB legacy에 원본 사본이 실제로 있을 때만 정리 진행
+    if(!(await hasLegacyInIdb())){
+      console.warn('[LoreForge] IndexedDB legacy 원문이 없어 옛 localStorage 정리를 중단했어.');
+      return {ok:false,reason:'no-legacy-copy'};
+    }
+    try{
+      const oldMain=localStorage.getItem(LF_STORAGE_KEY);
+      if(oldMain!==null){
+        localStorage.setItem(LF_PREMIGRATION_KEY,oldMain);
+        localStorage.removeItem(LF_STORAGE_KEY);
+      }
+      localStorage.removeItem(LF_BACKUP_KEY);
+      const nextMeta=Object.assign({},migrationMeta||{},{
+        status:'cleaned',
+        cleanedAt:new Date().toISOString()
+      });
+      await putMeta('migration',nextMeta);
+      migrationMeta=nextMeta;
+      lfRenderStorageUi();
+      return {ok:true};
+    }catch(e){
+      console.error('[LoreForge] 옛 localStorage 정리 실패:',e);
+      return {ok:false,error:e};
+    }
+  }
+  async function clearLegacyInIdb(){
+    if(mode!=='idb')return {ok:false,reason:'not-idb'};
+    try{
+      const db=await openDB();
+      const tx=openTx(db,['legacy'],'readwrite',false);
+      const done=txDone(tx);
+      tx.objectStore('legacy').clear();
+      await done;
+      lfRenderStorageUi();
+      return {ok:true};
+    }catch(e){
+      console.error('[LoreForge] IndexedDB 옛 원문 삭제 실패:',e);
+      return {ok:false,error:e};
+    }
+  }
+  async function flushNow(){
+    if(debounceTimer){clearTimeout(debounceTimer);debounceTimer=null;flushDebouncedToQueue();}
+    await writeChain.catch(()=>{});
+  }
+  async function forceWriteImmediate(stateObj,opts){
+    const prevLock=writeLocked;
+    if(opts&&opts.bypassLock)writeLocked=false;
+    try{
+      if(debounceTimer){clearTimeout(debounceTimer);debounceTimer=null;}
+      const ok=await scheduleSave(stateObj,{immediate:true,errLabel:opts&&opts.errLabel});
+      return ok;
+    }finally{
+      if(opts&&opts.bypassLock)writeLocked=prevLock;
+    }
+  }
+  async function retryMigration(){
+    // M3: 이미 verified/cleaned이거나 idb 모드면 덮어쓰기 방지를 위해 차단
+    if(mode==='idb'||(migrationMeta&&(migrationMeta.status==='verified'||migrationMeta.status==='cleaned'))){
+      console.warn('[LoreForge] 이미 IndexedDB로 이사가 완료된 상태라 재이사할 수 없어.');
+      return {ok:false,reason:'already-migrated'};
+    }
+    if(mode==='blocked'){
+      console.warn('[LoreForge] 저장소 열기 실패(안전 잠금) 상태라 재이사할 수 없어. 먼저 새로고침해 줘.');
+      return {ok:false,reason:'blocked'};
+    }
+    const raw=localStorage.getItem(LF_STORAGE_KEY);
+    if(!raw){console.log('localStorage에 이사할 loreforge_v3 데이터가 없어.');return {ok:false,reason:'no-local-data'};}
+    const backupsRaw=localStorage.getItem(LF_BACKUP_KEY)||'';
+    const res=await runMigrationFromLocal(raw,backupsRaw,true);
+    lfRenderStorageUi();
+    return res;
+  }
+  async function getStatus(){
+    const el=getCleanupEligibility();
+    const backupCount=await countBackups().catch(()=>0);
+    const legacyExists=await hasLegacyInIdb();
+    const pending=readPending();
+    return {
+      mode,
+      blockedReason,
+      dbName:LF_IDB_NAME,
+      migrationStatus:(migrationMeta&&migrationMeta.status)||'none',
+      verifiedStarts:(migrationMeta&&migrationMeta.verifiedStarts)||0,
+      firstVerifiedAt:(migrationMeta&&migrationMeta.firstVerifiedAt)||null,
+      cleanedAt:(migrationMeta&&migrationMeta.cleanedAt)||null,
+      seq,
+      committedSeq,
+      unsavedWarning,
+      hasPending:!!pending,
+      pendingSeq:pending?pending.seq:null,
+      backupCount,
+      backupLimit:LF_BACKUP_LIMIT,
+      hasOldLocalKeys:el.oldKeys,
+      hasPremigrationKey:!!localStorage.getItem(LF_PREMIGRATION_KEY),
+      hasLegacyInIdb:legacyExists,
+      cleanupReady:el.ready,
+      cleanupProgress:`시작 ${el.starts}/${el.minStarts}회 · ${el.elapsedDays}/${el.minDays}일`
+    };
+  }
+  return {
+    getMode:()=>mode,
+    getBlockedReason:()=>blockedReason,
+    getSeq:()=>({seq,committedSeq}),
+    hasUnsavedWarning:()=>unsavedWarning,
+    consumeInitNotice:()=>{const n=initNotice;initNotice=null;return n;},
+    getPreHandledCorrupt:()=>preHandledCorrupt,
+    unlockWrites:()=>{writeLocked=false;},
+    lockWrites:()=>{writeLocked=true;},
+    isWriteLocked:()=>writeLocked,
+    initAndMigrate,
+    recordNormalVerifiedStart,
+    loadFromIdb,
+    saveDebounced:(stateObj)=>scheduleSave(stateObj,{immediate:false}),
+    saveImmediate:(stateObj,errLabel)=>scheduleSave(stateObj,{immediate:true,errLabel}),
+    forceWriteImmediate,
+    flushNow,
+    queueBackup,
+    backupNow:(reason)=>queueBackup(reason,true),
+    countBackups,
+    readBackups,
+    putMeta,
+    getMeta,
+    getLegacy,
+    readStateRecord,
+    clearPending:()=>{try{localStorage.removeItem(LF_PENDING_KEY);}catch(e){}},
+    writePendingSync,
+    getCleanupEligibility,
+    hasLegacyInIdb,
+    cleanupOldLocalStorage,
+    clearLegacyInIdb,
+    retryMigration,
+    getStatus,
+    closeDB
+  };
+})();
+window.lfStore=lfStore;
+
+function lfSetUiInert(on){
   try{
-    localStorage.setItem('loreforge_v3',JSON.stringify({projects,currentProjectId,customChips}));
-  }catch(e){
-    console.error('[LoreForge] 저장 실패! 데이터가 디스크에 반영되지 않았어:',e);
-    showToast('⚠️ 저장 실패! 브라우저 콘솔 확인');
+    const targets=[
+      document.querySelector('header.header'),
+      document.querySelector('.app-body'),
+      document.getElementById('mob-char-bar'),
+      document.getElementById('mob-bottom-tab')
+    ];
+    targets.forEach(el=>{if(el)el.inert=!!on;});
+  }catch(e){}
+}
+function lfSetEditorLocked(on){
+  try{
+    const targets=[
+      document.querySelector('.app-body'),
+      document.querySelector('.project-selector'),
+      document.getElementById('mob-char-bar'),
+      document.getElementById('mob-bottom-tab')
+    ];
+    targets.forEach(el=>{
+      if(!el)return;
+      el.inert=!!on;
+      el.style.opacity=on?'0.45':'';
+    });
+  }catch(e){}
+}
+function lfHideBootOverlay(){
+  const el=document.getElementById('lf-boot-overlay');
+  if(el)el.classList.add('hidden');
+  lfSetUiInert(false);
+  if(lfStore.getMode()==='blocked'||lfStore.isWriteLocked()){
+    lfSetEditorLocked(true);
   }
 }
-function loadAll(){
+async function lfRenderStorageUi(){
+  const boxes=[document.getElementById('lf-storage-box-gist'),document.getElementById('lf-storage-box-drive')].filter(Boolean);
+  if(!boxes.length)return;
+  const st=await lfStore.getStatus().catch(()=>null);
+  if(!st)return;
+  const el=lfStore.getCleanupEligibility();
+  const isIdb=st.mode==='idb';
+  const isBlocked=st.mode==='blocked';
+  const dotCls=(isBlocked||st.unsavedWarning)?'warn':(isIdb?'idb':'');
+  let label=isBlocked?'저장소: 열기 실패 (안전 잠금 · 새로고침 필요)':(isIdb?'저장소: IndexedDB':'저장소: localStorage (기존 방식)');
+  if(isIdb&&st.migrationStatus==='cleaned')label='저장소: IndexedDB (정리 완료)';
+  if(!isBlocked&&st.unsavedWarning)label+=' · ⚠️ 미저장 있음';
+  else if(el.needsCleanup&&!el.ready)label+=` · 옛 저장소 정리 대기 (${el.starts}/${el.minStarts}회 · ${el.elapsedDays}/${el.minDays}일)`;
+  const showCleanupBtn=el.ready;
+  const showLegacyBtn=isIdb&&st.migrationStatus==='cleaned'&&st.hasLegacyInIdb;
+
+  boxes.forEach(box=>{
+    box.innerHTML='';
+    const row=document.createElement('div');
+    row.className='lf-storage-row';
+    const dot=document.createElement('span');
+    dot.className='lf-storage-dot '+dotCls;
+    const txt=document.createElement('span');
+    txt.textContent=label;
+    row.appendChild(dot);row.appendChild(txt);
+    box.appendChild(row);
+    if(showCleanupBtn||showLegacyBtn){
+      const acts=document.createElement('div');
+      acts.className='lf-storage-actions';
+      if(showCleanupBtn){
+        const btn=document.createElement('button');
+        btn.type='button';btn.className='lf-storage-btn';
+        btn.textContent='🧹 옛 저장소 정리';
+        btn.onclick=lfPromptCleanupOldLocal;
+        acts.appendChild(btn);
+      }
+      if(showLegacyBtn){
+        const btn2=document.createElement('button');
+        btn2.type='button';btn2.className='lf-storage-btn subtle';
+        btn2.textContent='옛 원문 지우기';
+        btn2.onclick=lfPromptClearLegacy;
+        acts.appendChild(btn2);
+      }
+      box.appendChild(acts);
+    }
+  });
+}
+async function lfPromptCleanupOldLocal(){
+  const ok=await showConfirm(
+    '옛 localStorage에 남아 있던 이삿짐(백업 5벌)을 정리할까?\n\n· loreforge_v3_backups는 삭제돼.\n· loreforge_v3는 loreforge_v3_premigration으로 이름이 바뀌어.\n· 현재 IndexedDB 데이터와 IndexedDB 안의 옛 원문 사본은 그대로 남아.',
+    {title:'🧹 옛 저장소 정리'}
+  );
+  if(!ok)return;
+  const res=await lfStore.cleanupOldLocalStorage();
+  if(res.ok)showToast('✅ 옛 저장소 정리 완료!');
+  else showToast('⚠️ 정리를 완료하지 못했어.');
+}
+async function lfPromptClearLegacy(){
+  const ok=await showConfirm(
+    'IndexedDB 안에 보관해 둔 이사 당시 옛 원문 사본을 지울까?\n현재 프로젝트 데이터와 백업 5벌에는 영향이 없어.',
+    {danger:true,title:'⚠️ 옛 원문 사본 지우기'}
+  );
+  if(!ok)return;
+  const res=await lfStore.clearLegacyInIdb();
+  if(res.ok)showToast('✅ 옛 원문 사본을 지웠어.');
+  else showToast('⚠️ 삭제하지 못했어.');
+}
+
+function safetyBackup(reason){
+  lfStore.queueBackup(reason,false);
+}
+function saveAll(){
+  if(lfStore.isWriteLocked())return;
+  saveCurrentProjectFromUI();
+  normalizeAllData();
+  lfStore.saveDebounced({projects,currentProjectId,customChips});
+}
+async function loadAll(){
+  if(lfStore.getMode()==='blocked'){
+    window.__lfLoadStatus='read-error';
+    return false;
+  }
+  if(lfStore.getMode()==='idb'){
+    try{
+      const data=await lfStore.loadFromIdb();
+      if(!data){window.__lfLoadStatus='empty';return false;}
+      if(typeof data!=='object'||!data.projects||typeof data.projects!=='object'){
+        window.__lfLoadStatus='corrupt';
+        window.__lfLoadError=new Error('IndexedDB 데이터 형식이 올바르지 않아.');
+        return false;
+      }
+      projects=data.projects||{};
+      currentProjectId=data.currentProjectId||null;
+      if(data.customChips){customChips=data.customChips;saveCustomChips();}
+      if(currentProjectId&&!projects[currentProjectId])currentProjectId=Object.keys(projects)[0]||null;
+      normalizeAllData();
+      window.__lfLoadStatus='ok';
+      return true;
+    }catch(e){
+      // S2: 일시적 IndexedDB 읽기 예외는 'corrupt'가 아니라 'read-error'로 분리
+      console.error('[LoreForge] loadAll(IndexedDB) 읽기 예외:',e);
+      window.__lfLoadStatus='read-error';
+      window.__lfLoadError=e;
+      return false;
+    }
+  }
   try{
-    const raw=localStorage.getItem('loreforge_v3');
+    const raw=localStorage.getItem(LF_STORAGE_KEY);
     if(!raw){window.__lfLoadStatus='empty';return false;}
     const data=JSON.parse(raw);
     projects=data.projects||{};
@@ -4279,7 +5329,7 @@ function loadAll(){
   }catch(e){
     // ⚠️ 파싱 실패 = 데이터 손상. 절대 그냥 무시하면 안 됨.
     console.error('[LoreForge] loadAll 실패! localStorage 데이터가 손상됐어:',e);
-    console.error('[LoreForge] 손상된 원본:',localStorage.getItem('loreforge_v3'));
+    console.error('[LoreForge] 손상된 원본:',localStorage.getItem(LF_STORAGE_KEY));
     window.__lfLoadStatus='corrupt';
     window.__lfLoadError=e;
     return false;
@@ -4288,13 +5338,11 @@ function loadAll(){
 
 // 콘솔 디버그/복구 함수 — 사용자가 F12 콘솔에서 호출
 window.loreForgeDebug={
-  listBackups(){
+  async listBackups(){
     try{
-      const raw=localStorage.getItem(LF_BACKUP_KEY);
-      if(!raw){console.log('백업 슬롯 없음');return[];}
-      const slots=JSON.parse(raw);
-      if(!Array.isArray(slots)||!slots.length){console.log('백업 슬롯 비어있음');return[];}
-      console.log('=== LORE FORGE 백업 슬롯 ===');
+      const slots=await lfStore.readBackups();
+      if(!Array.isArray(slots)||!slots.length){console.log('백업 슬롯 없음');return[];}
+      console.log('=== LORE FORGE 백업 슬롯 ('+lfStore.getMode()+') ===');
       slots.forEach((s,i)=>{
         try{
           const d=JSON.parse(s.data);
@@ -4303,48 +5351,110 @@ window.loreForgeDebug={
           projs.forEach(p=>console.log(`    └ "${p.name}" (캐릭터 ${(p.characters||[]).length}명)`));
         }catch(e){console.log(`[${i}] ${s.savedAt} (파싱 실패)`);}
       });
-      console.log('복구: loreForgeDebug.restoreBackup(인덱스)');
+      console.log('복구: await loreForgeDebug.restoreBackup(인덱스)');
       return slots;
     }catch(e){console.error(e);return null;}
   },
   async restoreBackup(index){
     try{
-      const raw=localStorage.getItem(LF_BACKUP_KEY);
-      if(!raw){console.log('백업 없음');return false;}
-      const slots=JSON.parse(raw);
-      if(!slots[index]){console.log('해당 인덱스의 백업 없음. listBackups()로 목록 확인');return false;}
+      const slots=await lfStore.readBackups();
+      if(!slots||!slots[index]){console.log('해당 인덱스의 백업 없음. listBackups()로 목록 확인');return false;}
       const d=JSON.parse(slots[index].data);
       const projCount=Object.keys(d.projects||{}).length;
       if(!(await showConfirm(`백업 #${index} (${slots[index].savedAt})으로 복구할까?\n프로젝트 ${projCount}개로 되돌려져. 현재 데이터는 새 백업으로 보관돼.`,{danger:true,title:'⚠️ 백업 복구'})))return false;
-      safetyBackup('복구 직전 자동저장');
-      localStorage.setItem('loreforge_v3',slots[index].data);
+      await lfStore.backupNow('복구 직전 자동저장');
+      const ok=await lfStore.forceWriteImmediate({
+        projects:d.projects||{},
+        currentProjectId:d.currentProjectId||Object.keys(d.projects||{})[0]||null,
+        customChips:d.customChips||customChips
+      },{bypassLock:true,errLabel:'백업 복구 저장 실패'});
+      if(!ok){showNotice('복구 저장에 실패했어. 콘솔을 확인해줘.',{danger:true,title:'⚠️ 복구 실패'});return false;}
+      lfStore.clearPending();
+      // M6: 새로고침(F5) 전 옛 메모리가 다시 덮어쓰지 않도록 쓰기 잠금 + 에디터 잠금 + Gist 자동저장 중단
+      lfStore.lockWrites();
+      lfSetEditorLocked(true);
+      if(typeof gistAutoSaveTimer!=='undefined'&&gistAutoSaveTimer){clearInterval(gistAutoSaveTimer);gistAutoSaveTimer=null;}
       showNotice('복구 완료!\n\n페이지를 새로고침해줘 (F5).',{title:'✅ 백업 복구'});
       return true;
     }catch(e){console.error(e);return false;}
   },
-  showCurrent(){
+  async showCurrent(){
     try{
-      const raw=localStorage.getItem('loreforge_v3');
-      if(!raw){console.log('현재 저장된 데이터 없음');return null;}
-      const d=JSON.parse(raw);
+      let d=null;
+      if(lfStore.getMode()==='idb'){
+        d=await lfStore.readStateRecord();
+      }else{
+        const raw=localStorage.getItem(LF_STORAGE_KEY);
+        if(raw)d=JSON.parse(raw);
+      }
+      if(!d){console.log('현재 저장된 데이터 없음');return null;}
       const projs=Object.values(d.projects||{});
-      console.log(`=== 현재 저장 상태 ===`);
+      console.log(`=== 현재 저장 상태 (${lfStore.getMode()}) ===`);
       console.log(`프로젝트 ${projs.length}개:`);
       projs.forEach(p=>console.log(`  - "${p.name}" (id: ${p.id}, 캐릭터 ${(p.characters||[]).length}명)`));
       return d;
     }catch(e){console.error(e);return null;}
   },
-  exportAllRaw(){
-    // 비상시 전체 데이터 텍스트 덤프
-    const main=localStorage.getItem('loreforge_v3')||'';
-    const backups=localStorage.getItem(LF_BACKUP_KEY)||'';
-    const corrupt=localStorage.getItem('loreforge_v3_corrupt')||'';
-    // 손상된 값도 멈추지 않고 글 그대로 담는다
+  async exportAllRaw(){
+    // 비상시 전체 데이터 텍스트 덤프 (IndexedDB + legacy + 남아 있는 localStorage 모두 포함)
     const tryParse=t=>{if(!t)return null;try{return JSON.parse(t);}catch(e){return {unparsedRaw:t};}};
-    const dump={exportedAt:new Date().toISOString(),main:tryParse(main),backups:tryParse(backups)||[],corruptOriginal:tryParse(corrupt)};
+    const localDump={
+      loreforge_v3:tryParse(localStorage.getItem(LF_STORAGE_KEY)||''),
+      loreforge_v3_backups:tryParse(localStorage.getItem(LF_BACKUP_KEY)||'')||[],
+      loreforge_v3_pending:tryParse(localStorage.getItem(LF_PENDING_KEY)||''),
+      loreforge_v3_premigration:tryParse(localStorage.getItem(LF_PREMIGRATION_KEY)||''),
+      corruptOriginal:tryParse(localStorage.getItem(LF_CORRUPT_KEY)||'')
+    };
+    let idbDump=null;
+    try{
+      if(lfStore.getMode()==='idb'){
+        idbDump={
+          state:await lfStore.readStateRecord(),
+          backups:await lfStore.readBackups(),
+          migration:await lfStore.getMeta('migration'),
+          corrupt:await lfStore.getMeta('corrupt'),
+          legacy:{
+            loreforge_v3:tryParse(await lfStore.getLegacy(LF_STORAGE_KEY)||''),
+            loreforge_v3_backups:tryParse(await lfStore.getLegacy(LF_BACKUP_KEY)||'')||[]
+          }
+        };
+      }
+    }catch(e){idbDump={error:String((e&&e.message)||e)};}
+    const dump={
+      exportedAt:new Date().toISOString(),
+      mode:lfStore.getMode(),
+      main:idbDump&&idbDump.state?idbDump.state:localDump.loreforge_v3,
+      backups:idbDump&&Array.isArray(idbDump.backups)?idbDump.backups:localDump.loreforge_v3_backups,
+      idb:idbDump,
+      localStorage:localDump
+    };
     console.log('=== 전체 덤프 (복사해서 보관) ===');
     console.log(JSON.stringify(dump,null,2));
     return dump;
+  },
+  async storageStatus(){
+    const st=await lfStore.getStatus();
+    console.log('=== LORE FORGE 저장소 상태 ===');
+    console.table(st);
+    return st;
+  },
+  async exportForRollback(){
+    await lfStore.flushNow();
+    normalizeCustomChips();
+    const dump={version:3,type:'all',exportedAt:new Date().toISOString(),projects,currentProjectId,customChips};
+    const blob=new Blob([JSON.stringify(dump,null,2)],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    const date=new Date().toISOString().slice(0,10).replace(/-/g,'');
+    a.download=`lore-forge-rollback-${date}.json`;
+    a.click();
+    console.log('[LoreForge] 되돌리기용 전체 파일 다운로드 완료 (프로젝트 '+Object.keys(projects).length+'개)');
+    return dump;
+  },
+  async retryMigration(){
+    const res=await lfStore.retryMigration();
+    console.log('[LoreForge] 수동 재이사 결과:',res);
+    return res;
   }
 };
 
@@ -4357,6 +5467,7 @@ function openGistModal(){
   document.getElementById('gist-status').className='gist-status';
   document.getElementById('gist-status').textContent='';
   gistUpdateAutoSaveHint();
+  lfRenderStorageUi();
   document.getElementById('gist-modal-overlay').style.display='flex';
 }
 // ── Gist 연결 상태 ──
@@ -4562,12 +5673,17 @@ function showSlotPicker(slots, token, gistId){
       const ok=await showConfirm(`Gist 슬롯 #${i+1}을 불러올까?\n현재 로컬 데이터는 덮어씌워져.`,{danger:true,title:'⚠️ Gist 슬롯 불러오기'});
       if(!ok){overlay.style.display='flex';return;}
       safetyBackup('Gist 불러오기 직전');
-      applyStateFromSync(slot);
+      const saved=await applyStateFromSync(slot);
       overlay.remove();
       localStorage.setItem('loreforge_gist_token',token);
       localStorage.setItem('loreforge_gist_id',gistId);
-      gistMarkSynced();gistUpdateAutoSaveHint();
-      setGistStatus('불러오기 완료!','ok');setSyncIndicator('ok');showToast('☁️ Gist 불러오기 완료!');
+      if(saved){
+        gistMarkSynced();gistUpdateAutoSaveHint();
+        setGistStatus('불러오기 완료!','ok');setSyncIndicator('ok');showToast('☁️ Gist 불러오기 완료!');
+      }else{
+        gistUpdateAutoSaveHint();
+        setGistStatus('불러왔지만 저장하지 못했어. 안내창을 확인해 줘.','err');setSyncIndicator('err');
+      }
     };
     box.appendChild(btn);
   });
@@ -4659,7 +5775,9 @@ function handleImport(e){
         safetyBackup('JSON 가져오기: '+proj.name);
         projects[proj.id]=proj;currentProjectId=proj.id;
         await mergeIncomingCustomChips(data.customChips,[proj]);
-        renderProjectDropdown();loadProjectUI();saveAll();showToast('✅ 프로젝트 불러옴!');
+        renderProjectDropdown();loadProjectUI();
+        saveCurrentProjectFromUI();normalizeAllData();
+        if(await lfCommitUserLoad('저장 실패'))showToast('✅ 프로젝트 불러옴!');
       }
     }catch(err){console.error('[LoreForge] Import 오류:',err);showToast('JSON 파일이 잘못됐어.');}
   };
@@ -4701,7 +5819,7 @@ async function importAllProjects(data){
 
   normalizeAllData(); // 단일 가져오기(saveAll 경유)와 동일하게 중복 칩·불량 keywords 정리
   renderProjectDropdown();loadProjectUI();
-  try{localStorage.setItem('loreforge_v3',JSON.stringify({projects,currentProjectId,customChips}));}catch(e){console.error('[LoreForge] 저장 실패:',e);}
+  if(!(await lfCommitUserLoad('저장 실패')))return;
 
   const appliedCount=newOnes.length+overwriteIds.length;
   const skippedCount=conflicts.length-overwriteIds.length;
@@ -5091,6 +6209,7 @@ function openDriveModal(){
   const status=document.getElementById('drive-status');
   if(status){status.className='gist-status';status.textContent='';}
   setDriveStatus(driveAccessToken?'Drive 연결됨. 슬롯 저장/불러오기 가능해.':'Client ID 저장 후 연결을 눌러줘.',driveAccessToken?'ok':'loading');
+  lfRenderStorageUi();
   document.getElementById('drive-modal-overlay').style.display='flex';
 }
 
@@ -5304,10 +6423,14 @@ function showDriveSlotPicker(slots){
       const ok=await showConfirm(`Drive 슬롯 #${i+1}을 불러올까?\n현재 로컬 데이터는 덮어씌워져.`,{danger:true,title:'⚠️ Drive 슬롯 불러오기'});
       if(!ok){overlay.style.display='flex';return;}
       safetyBackup('Drive 불러오기 직전');
-      applyStateFromSync(slot);
+      const saved=await applyStateFromSync(slot);
       overlay.remove();closeDriveModal();
-      setDriveIndicator('ok');
-      showToast('✅ Drive 데이터 불러옴!');
+      if(saved){
+        setDriveIndicator('ok');
+        showToast('✅ Drive 데이터 불러옴!');
+      }else{
+        setDriveIndicator('err');
+      }
     };
     box.appendChild(btn);
   });
@@ -5384,65 +6507,152 @@ function restoreLastTab(){
     if(mb){document.querySelectorAll('.mob-tab-btn').forEach(b=>b.classList.remove('active'));mb.classList.add('active');}
   }catch(e){}
 }
-function init(){
-  loadCustomChips();
-  const loaded=loadAll();
-  if(!loaded){
-    // 데이터가 정말 비어 있는지 / 손상된 건지 구분 (덮어쓰기 사고 방지)
-    let corruptKept=true;
-    if(window.__lfLoadStatus==='corrupt'){
-      // 손상 원본을 먼저 따로 보관 (아래 복구·새 프로젝트 저장이 원본을 덮어쓰기 때문)
-      corruptKept=keepCorruptRaw();
-      // 손상! 자동 백업에서 복구 시도
-      console.error('[LoreForge] ⚠️ 데이터 손상 감지. 백업 복구 시도 중...');
-      const recovered=tryAutoRecoverFromBackup();
-      if(recovered){
-        showToast('⚠️ 데이터 손상 감지 → 백업에서 자동 복구함');
+async function init(){
+  let pendingNotice=null;
+  let pendingToast=null;
+  lfSetUiInert(true);
+  try{
+    loadCustomChips();
+    await lfStore.initAndMigrate();
+    const idbInitNotice=lfStore.consumeInitNotice();
+    const preCorrupt=lfStore.getPreHandledCorrupt();
+
+    // S1: 이사 완료 기기에서 IndexedDB를 열지 못한 경우 → 안전 잠금 모드 (옛 localStorage로 떨어지지 않음)
+    if(lfStore.getMode()==='blocked'){
+      window.__lfLoadStatus='read-error';
+      lfStore.lockWrites();
+      renderProjectDropdown();loadProjectUI();snapshotBaseChips();
+      restoreLastTab();
+      lfRenderStorageUi();
+      pendingNotice={
+        msg:'저장소(IndexedDB)를 열지 못했어.\n데이터를 보호하려고 쓰기와 자동저장을 멈춰 뒀어.\n\n페이지를 새로고침(F5)하거나 앱을 다시 실행해 줘.',
+        opts:{danger:true,title:'⚠️ 저장소 열기 실패'}
+      };
+      console.error('[LoreForge] 저장소 안전 잠금 모드:',lfStore.getBlockedReason());
+    }else{
+      let loaded=false;
+      let corruptKept=true;
+      let allowAutoSave=true;
+      if(preCorrupt&&!preCorrupt.recovered){
+        // 이사 전 localStorage 손상 + 백업 복구 실패 → 이사 중단, 기존 손상 안내 상태로 멈춤
+        window.__lfLoadStatus='corrupt';
+        window.__lfLoadError=preCorrupt.error;
+        corruptKept=preCorrupt.corruptKept;
+        loaded=false;
       }else{
-        // 백업도 없으면 사용자에게 명확히 알림 (새 프로젝트 자동 생성 금지)
-        showNotice(corruptKept
-          ?'데이터가 손상됐는데 백업도 없어!\n\n손상된 원본은 따로 보관해 뒀어. F12 콘솔에서 아래 명령어로 꺼내 볼 수 있어:\n\nloreForgeDebug.exportAllRaw()\n\n또는 Gist 동기화에서 복구할 수 있으면 그쪽이 안전해.'
-          :'데이터가 손상됐는데 백업도 없고, 원본을 따로 보관하지도 못했어 (저장 공간 부족).\n\n아무것도 고치기 전에 F12 콘솔에서 아래 명령어로 원본부터 복사해 둬:\n\nloreForgeDebug.exportAllRaw()\n\n화면에서 뭔가를 고치면 원본이 덮어써져.',{danger:true,title:'⚠️ 데이터 손상'});
+        loaded=await loadAll();
       }
+      if(preCorrupt&&preCorrupt.recovered){
+        pendingToast='⚠️ 데이터 손상 감지 → 백업에서 자동 복구함';
+      }
+      if(!loaded){
+        // S2: IndexedDB 일시적 읽기 오류 → 백업 덮어쓰기·잠금 해제·자동저장 모두 금지
+        if(window.__lfLoadStatus==='read-error'){
+          lfStore.lockWrites();
+          allowAutoSave=false;
+          pendingNotice={
+            msg:'저장소(IndexedDB) 읽기에 실패했어.\n데이터를 보호하려고 복구·쓰기·자동저장을 멈춰 뒀어.\n\n페이지를 새로고침(F5)하거나 앱을 다시 실행해 줘.',
+            opts:{danger:true,title:'⚠️ 저장소 읽기 실패'}
+          };
+        }else if(window.__lfLoadStatus==='corrupt'){
+          let recovered=false;
+          if(!preCorrupt){
+            // 손상 원본을 먼저 따로 보관 (아래 복구가 원본을 덮어쓰기 때문)
+            corruptKept=await keepCorruptRaw();
+            console.error('[LoreForge] ⚠️ 데이터 손상 감지. 백업 복구 시도 중...');
+            recovered=await tryAutoRecoverFromBackup();
+            if(recovered){
+              pendingToast='⚠️ 데이터 손상 감지 → 백업에서 자동 복구함';
+            }else{
+              pendingNotice={
+                msg:corruptKept
+                  ?'데이터가 손상됐는데 백업도 없어!\n\n손상된 원본은 따로 보관해 뒀어. F12 콘솔에서 아래 명령어로 꺼내 볼 수 있어:\n\nloreForgeDebug.exportAllRaw()\n\n또는 Gist 동기화에서 복구할 수 있으면 그쪽이 안전해.'
+                  :'데이터가 손상됐는데 백업도 없고, 원본을 따로 보관하지도 못했어 (저장 공간 부족).\n\n아무것도 고치기 전에 F12 콘솔에서 아래 명령어로 원본부터 복사해 둬:\n\nloreForgeDebug.exportAllRaw()\n\n화면에서 뭔가를 고치면 원본이 덮어써져.',
+                opts:{danger:true,title:'⚠️ 데이터 손상'}
+              };
+            }
+          }else if(!preCorrupt.recovered){
+            const afterRecoverMsg=(preCorrupt.reason==='corrupt-after-recover')
+              ?'백업에서 복구한 뒤 다시 읽는 과정에서 오류가 났어!\n\nF12 콘솔에서 loreForgeDebug.exportAllRaw()로 상태를 확인하거나, Gist/Drive 동기화에서 복구해 줘.'
+              :(corruptKept
+                ?'데이터가 손상됐는데 백업도 없어!\n\n손상된 원본은 따로 보관해 뒀어. F12 콘솔에서 아래 명령어로 꺼내 볼 수 있어:\n\nloreForgeDebug.exportAllRaw()\n\n또는 Gist 동기화에서 복구할 수 있으면 그쪽이 안전해.'
+                :'데이터가 손상됐는데 백업도 없고, 원본을 따로 보관하지도 못했어 (저장 공간 부족).\n\n아무것도 고치기 전에 F12 콘솔에서 아래 명령어로 원본부터 복사해 둬:\n\nloreForgeDebug.exportAllRaw()\n\n화면에서 뭔가를 고치면 원본이 덮어써져.');
+            pendingNotice={msg:afterRecoverMsg,opts:{danger:true,title:'⚠️ 데이터 손상'}};
+          }
+          if(recovered){
+            lfStore.unlockWrites();
+          }else{
+            // M7: 복구 실패 상태에서는 원본 덮어쓰기 방지를 위해 쓰기 잠금 유지 + 자동저장 중단
+            lfStore.lockWrites();
+            allowAutoSave=false;
+          }
+        }else{
+          // 정상 신규 사용자(empty): 잠금 해제 후 기본 프로젝트 생성·저장
+          lfStore.unlockWrites();
+          if(Object.keys(projects).length===0){
+            const proj=newProjectData('기본 프로젝트');projects[proj.id]=proj;currentProjectId=proj.id;
+            saveAll();
+          }
+          await lfStore.recordNormalVerifiedStart();
+        }
+      }else{
+        lfStore.unlockWrites();
+        await lfStore.recordNormalVerifiedStart();
+        // 정상 로드 시 페이지 진입 백업 (세션당 1회)
+        if(!sessionStorage.getItem('lf_session_backup')){
+          safetyBackup('페이지 진입');
+          sessionStorage.setItem('lf_session_backup','1');
+        }
+      }
+      renderProjectDropdown();loadProjectUI();snapshotBaseChips();if(normalizeCustomChips())loadProjectUI();
+      restoreLastTab();
+      if(allowAutoSave)startAutoSave();
+      driveTrySilentReconnect();
+      lfRenderStorageUi();
+      if(idbInitNotice&&!pendingNotice){
+        pendingNotice={msg:idbInitNotice,opts:{title:'💾 저장소 안내'}};
+      }
+      console.log('[LoreForge] 저장 모드: '+lfStore.getMode()+' · F12 콘솔에서 loreForgeDebug.storageStatus() / listBackups() 확인 가능');
     }
-    if(Object.keys(projects).length===0){
-      const proj=newProjectData('기본 프로젝트');projects[proj.id]=proj;currentProjectId=proj.id;
-      if(corruptKept)saveAll(); // 원본 보관에 실패했으면 여기서 덮어쓰지 않음
-    }
-  }else{
-    // 정상 로드 시 페이지 진입 백업 (세션당 1회)
-    if(!sessionStorage.getItem('lf_session_backup')){
-      safetyBackup('페이지 진입');
-      sessionStorage.setItem('lf_session_backup','1');
-    }
+  }finally{
+    // showNotice(z-index 1000)보다 먼저 덮개를 반드시 닫음
+    lfHideBootOverlay();
   }
-  renderProjectDropdown();loadProjectUI();snapshotBaseChips();if(normalizeCustomChips())loadProjectUI();
-  restoreLastTab();
-  startAutoSave();
-  driveTrySilentReconnect();
-  console.log('[LoreForge] 데이터 손실 시 F12 콘솔에서 loreForgeDebug.listBackups() 입력으로 백업 확인 가능');
+  if(pendingToast)showToast(pendingToast);
+  if(pendingNotice)showNotice(pendingNotice.msg,pendingNotice.opts);
 }
 
-// 손상된 원본을 별도 키에 보관 (최근 1개만). 성공하면 true
+// 손상된 원본을 별도 키(또는 IndexedDB meta)에 보관 (최근 1개만). 성공하면 true
 const LF_CORRUPT_KEY='loreforge_v3_corrupt';
-function keepCorruptRaw(){
+function keepCorruptRawLocal(){
   try{
-    const raw=localStorage.getItem('loreforge_v3');
+    const raw=localStorage.getItem(LF_STORAGE_KEY);
     if(!raw)return true;
     localStorage.setItem(LF_CORRUPT_KEY,JSON.stringify({savedAt:new Date().toISOString(),data:raw}));
     console.warn('[LoreForge] 손상된 원본을 '+LF_CORRUPT_KEY+' 에 보관했어.');
     return true;
   }catch(e){console.error('[LoreForge] 손상 원본 보관 실패:',e);return false;}
 }
+async function keepCorruptRaw(){
+  if(lfStore.getMode()==='idb'){
+    try{
+      const raw=await lfStore.readStateRecord();
+      if(!raw)return true;
+      await lfStore.putMeta('corrupt',{savedAt:new Date().toISOString(),data:raw});
+      console.warn('[LoreForge] 손상된 원본을 IndexedDB meta.corrupt 에 보관했어.');
+      return true;
+    }catch(e){console.error('[LoreForge] 손상 원본 보관 실패(IDB):',e);return false;}
+  }
+  return keepCorruptRawLocal();
+}
 
-// 손상 시 자동 복구 시도
-function tryAutoRecoverFromBackup(){
+// 손상 시 자동 복구 시도 (localStorage 동기 버전 — 이사 전 localStorage 복구에도 사용)
+function tryAutoRecoverFromBackupLocal(){
   try{
     const raw=localStorage.getItem(LF_BACKUP_KEY);
     if(!raw)return false;
     const slots=JSON.parse(raw);
     if(!Array.isArray(slots)||!slots.length)return false;
-    // 가장 최신 백업 시도
     for(const slot of slots){
       try{
         const d=JSON.parse(slot.data);
@@ -5451,14 +6661,34 @@ function tryAutoRecoverFromBackup(){
           currentProjectId=d.currentProjectId||Object.keys(d.projects)[0];
           if(d.customChips)customChips=d.customChips;
           console.log('[LoreForge] ✅ 백업에서 복구 완료:',slot.savedAt,slot.reason);
-          // 복구한 내용으로 다시 저장
-          try{localStorage.setItem('loreforge_v3',slot.data);}catch(e){}
+          try{localStorage.setItem(LF_STORAGE_KEY,slot.data);}catch(e){}
           return true;
         }
       }catch(e){continue;}
     }
     return false;
   }catch(e){console.error('[LoreForge] 복구 실패:',e);return false;}
+}
+async function tryAutoRecoverFromBackup(){
+  if(lfStore.getMode()!=='idb')return tryAutoRecoverFromBackupLocal();
+  try{
+    const slots=await lfStore.readBackups();
+    if(!Array.isArray(slots)||!slots.length)return false;
+    for(const slot of slots){
+      try{
+        const d=JSON.parse(slot.data);
+        if(d.projects&&Object.keys(d.projects).length){
+          projects=d.projects;
+          currentProjectId=d.currentProjectId||Object.keys(d.projects)[0];
+          if(d.customChips)customChips=d.customChips;
+          console.log('[LoreForge] ✅ 백업에서 복구 완료(IDB):',slot.savedAt,slot.reason);
+          await lfStore.forceWriteImmediate({projects,currentProjectId,customChips},{bypassLock:true,errLabel:'백업 복구 저장 실패'});
+          return true;
+        }
+      }catch(e){continue;}
+    }
+    return false;
+  }catch(e){console.error('[LoreForge] 복구 실패(IDB):',e);return false;}
 }
 
 
@@ -7569,10 +8799,21 @@ async function initAiAssistant(){
   aiRenderChatLog(false);
 }
 
-init();
-setupTextareaAutoGrow();
-lfInstallModalScrollLock();
-initAiAssistant();
+async function boot(){
+  setupTextareaAutoGrow();
+  lfInstallModalScrollLock();
+  try{
+    await init();
+    await initAiAssistant();
+  }catch(e){
+    lfHideBootOverlay();
+    console.error('[LoreForge] 앱 시작 중 예외:',e);
+    if(typeof showNotice==='function'){
+      showNotice('앱을 시작하는 중 오류가 났어.\n페이지를 새로고침(F5)하거나 F12 콘솔을 확인해 줘.',{danger:true,title:'⚠️ 시작 오류'});
+    }
+  }
+}
+window.__lfBootPromise=boot();
 
 /* ============ 스크롤 점프 화살표 ============ */
 (function initJumpNav(){

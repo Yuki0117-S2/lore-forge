@@ -1078,6 +1078,11 @@
           <select id="ai-f-reasoning" style="font-size:12px;padding:7px 9px;"></select>
           <div class="gist-hint" id="ai-f-reasoning-note" style="margin-top:4px;"></div>
         </div>
+        <div id="ai-f-cache-row" hidden>
+          <label class="gist-label" style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="ai-f-block-cache" checked>Gemini 4 캐시 쓰기 차단</label>
+          <div class="gist-hint">AI Studio 직접 연결에만 적용돼요. 해제하면 자동 캐싱을 사용해요.</div>
+        </div>
+        <div id="ai-f-extra-json"></div>
         <div class="ai-cfg-row" id="ai-f-search-row">
           <div id="ai-f-search-max-wrap">
             <div class="gist-label">웹검색 최대 횟수 (🌐 켰을 때)</div>
@@ -7044,6 +7049,7 @@ function aiReasoningNote(provider,apiType){
 }
 function aiReasoningLabel(v){return v?(LF_AI_REASONING_LABELS[v]||v):'';}
 function aiFillReasoningSelect(provider,apiType,selected){
+  document.getElementById('ai-f-cache-row').hidden=apiType!=='gemini';
   const sel=document.getElementById('ai-f-reasoning');
   if(!sel)return;
   const cur=String(selected||'');
@@ -7069,6 +7075,7 @@ function aiSyncTempField(apiType){
   t.title=off?'Claude API(2026-10-21)는 temperature를 받지 않아서 보내지 않아.':'';
 }
 function aiOnApiTypeChange(){
+  showForgeExtras();
   const pid=document.getElementById('ai-f-provider').value;
   const at=document.getElementById('ai-f-apitype').value;
   const rs=document.getElementById('ai-f-reasoning');
@@ -7143,6 +7150,8 @@ function aiLoadConfig(){
             maxInputTokens:(p.maxInputTokens===null||p.maxInputTokens===undefined||p.maxInputTokens===''||isNaN(Number(p.maxInputTokens)))?null:Math.max(0,Math.floor(Number(p.maxInputTokens))),
             instructions:String(p.instructions||''),
             reasoning:String(p.reasoning||''),
+            blockGemini4Cache:p.blockGemini4Cache!==false,
+            apiAddition:p.apiAddition,
             searchMaxUses:(p.searchMaxUses===null||p.searchMaxUses===undefined||p.searchMaxUses===''||isNaN(Number(p.searchMaxUses)))?null:Math.max(1,Math.min(10,Math.floor(Number(p.searchMaxUses)))),
             searchEngine:['parallel','perplexity','exa'].includes(p.searchEngine)?p.searchEngine:'parallel'
           })):[]
@@ -7331,6 +7340,129 @@ function aiFillApiTypeSelect(providerId, selectedType){
   });
   sel.disabled=meta.apiTypes.length<2;
 }
+// Provider-specific JSON additions. Keep request construction and credentials in the app.
+function parseApiAddition(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return {};
+  if (String(raw ?? '').length > 16000) throw Error('추가 JSON은 16,000자까지 입력할 수 있어요.');
+  let value;
+  try { value = JSON.parse(text); } catch { throw Error('JSON 문법을 확인해 주세요. 키에는 큰따옴표를 사용하세요.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('추가 JSON은 { } 안에 입력하세요.');
+  const fixed = new Set('model modelid messages contents input prompt system systeminstruction instructions text stream streaming streamoptions store previousresponseid tools toolchoice functions functioncall voice referenceid image images'.split(' '));
+  function check(v, depth) {
+    if (depth > 24) throw Error('JSON 중첩이 너무 깊어요.');
+    if (typeof v === 'number' && !Number.isFinite(v)) throw Error('숫자 범위를 확인해 주세요.');
+    if (!v || typeof v !== 'object') return;
+    const names = new Set();
+    for (const [k, child] of Object.entries(v)) {
+      const name = k.replace(/[-_\s]/g,'').toLowerCase();
+      if (!name || names.has(name)) throw Error('비어 있거나 중복된 필드가 있어요.');
+      names.add(name);
+      if (/^(proto|constructor|prototype|apikey|xapikey|xgoogapikey|authorization|token|accesstoken|refreshtoken|password|secret|clientsecret|headers|httpoptions|extrabody|baseurl|endpoint|credentials|cookie)$/.test(name)) throw Error('인증 정보와 연결 설정은 추가 JSON에 넣을 수 없어요.');
+      if (!depth && fixed.has(name)) throw Error(k + ' 필드는 앱이 관리해요.');
+      check(child, depth + 1);
+    }
+  }
+  check(value, 0);
+  return value;
+}
+
+function withApiAddition(body, entry) {
+  if (entry?.enabled !== true || typeof entry.json !== 'string' || !entry.json.trim()) return body;
+  if (!body || typeof body!=='object' || Array.isArray(body)) throw Error('추가 JSON은 객체 형태의 요청에만 사용할 수 있어요.');
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v);
+  const norm = s => s.replace(/[-_\s]/g,'').toLowerCase();
+  function merge(a,b,prefix) {
+    const out = {...a};
+    for (const [k,v] of Object.entries(b)) {
+      const key = Object.keys(out).find(x => norm(x) === norm(k));
+      if (key === undefined || out[key] === undefined) out[k] = v;
+      else if (obj(out[key]) && obj(v)) out[key] = merge(out[key],v,prefix+key+'.');
+      else if (JSON.stringify(out[key]) !== JSON.stringify(v)) throw Error('추가 JSON이 기존 설정과 충돌해요. ' + prefix + key + ' 항목을 빼 주세요.');
+    }
+    return out;
+  }
+  return merge(body,parseApiAddition(entry.json),'');
+}
+
+
+function apiAdditionEditor(host, choices, initial, onSave) {
+  function node(tag, parent, label) {
+    const x = document.createElement(tag);
+    if (label) x.textContent = label;
+    parent.append(x);
+    return x;
+  }
+  host.replaceChildren();
+  const box = node('details',host);
+  box.style.cssText='margin:10px 0;padding:10px 12px;border:1px solid #8888cc66;border-radius:10px;min-width:0;font-size:13px;line-height:1.55';
+  const title = node('summary',box,'고급 · 추가 JSON');
+  title.style.cursor='pointer';
+  if (!choices.length) {
+    node('p',box,'먼저 API 주소를 추가해 주세요.');
+    return ()=>({});
+  }
+  const fields=[];
+  const tip=node('p',box,'요청 본문에 추가할 항목만 입력하세요. API 키는 넣지 마세요. 기존 필드와 충돌하면 전송을 중단합니다.');
+  tip.style.cssText='margin:8px 0;opacity:.8;font-size:12px';
+  const select=node('select',box);
+  select.setAttribute('aria-label','추가 JSON 제공사');
+  select.style.cssText='width:100%;box-sizing:border-box;margin:4px 0 8px;padding:6px;border-radius:6px';
+  if(choices.length===1)select.style.display='none';
+  for(const [id,name] of choices){
+    const saved=initial?.[id], option=node('option',select,name);
+    option.value=id;
+    fields.push({id,name,option,enabled:saved?.enabled===true,json:typeof saved?.json==='string'?saved.json:''});
+  }
+  const label=node('label',box);
+  label.style.cssText='display:flex;align-items:center;gap:7px;margin:5px 0;cursor:pointer';
+  const on=node('input',label); on.type='checkbox'; on.style.cssText='width:16px;height:16px;accent-color:#8888cc;margin:0';
+  node('span',label,'추가 파라미터 사용');
+  const area=node('textarea',box);
+  area.rows=5;area.spellcheck=false;area.autocomplete='off';area.placeholder='{\n  "example": true\n}';
+  area.setAttribute('aria-label','추가 JSON 요청 본문');
+  area.style.cssText='display:block;width:100%;min-height:100px;max-height:300px;resize:vertical;box-sizing:border-box;margin:8px 0;padding:9px;font:13px/1.5 monospace;border:1px solid #8888cc88;border-radius:8px;background:transparent;color:inherit';
+  const note=node('div',box); note.setAttribute('role','status');
+  note.style.cssText='overflow-wrap:anywhere;font-size:12px';
+  const preview=node('details',box);node('summary',preview,'추가할 항목 미리보기').style.cursor='pointer';
+  const pre=node('pre',preview);pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:12px;max-height:160px;overflow:auto';
+  function status(msg,error=false){note.textContent=msg;note.style.color=error?'#BB6688':'inherit';}
+  function update(){
+    const n=fields.filter(f=>f.enabled && f.json.trim()).length;
+    title.textContent='고급 · 추가 JSON'+(n?' · 사용 '+n:'');
+    for(const f of fields) f.option.textContent=(f.enabled && f.json.trim()?'✓ ':'')+f.name;
+    try {
+      const v=parseApiAddition(area.value);
+      pre.textContent=on.checked?JSON.stringify(v,null,2):'사용 꺼짐';
+      status(on.checked && Object.keys(v).length?'저장 후 적용됩니다.':'기본 요청 유지');
+    }catch(e){pre.textContent='';status(e.message,true);}
+  }
+  function show(i){const f=fields[i];select.selectedIndex=i;on.checked=f.enabled;area.value=f.json;update();}
+  function change(){const f=fields[select.selectedIndex];f.enabled=on.checked;f.json=area.value;update();}
+  select.onchange=()=>show(select.selectedIndex);area.oninput=change;on.onchange=change;
+  show(Math.max(0,fields.findIndex(f=>f.enabled && f.json.trim())));
+  function read(){
+    change();
+    const result={};
+    for(const [i,f] of fields.entries()){
+      try{parseApiAddition(f.json);}catch(e){box.open=true;show(i);area.focus();throw Error(f.name+' · '+e.message);}
+      result[f.id]={enabled:f.enabled,json:f.json.trim()};
+    }
+    return result;
+  }
+  if(onSave){
+    const save=node('button',box,'추가 JSON 저장');save.type='button';save.style.marginTop='8px';
+    save.onclick=async()=>{try{save.disabled=true;await onSave(read());status('저장했어요.');}catch(e){status(e.message,true);}finally{save.disabled=false;}};
+  }
+  return read;
+}
+
+
+let readForgeExtras;
+function showForgeExtras(preset){
+  readForgeExtras=apiAdditionEditor(document.getElementById('ai-f-extra-json'),
+    [['preset','이 연결 전용']],{preset:preset?.apiAddition});
+}
 function aiLoadPresetToForm(id){
   const p=aiConfig.presets.find(x=>x.id===id);
   if(!p)return;
@@ -7351,6 +7483,8 @@ function aiLoadPresetToForm(id){
   document.getElementById('ai-f-inst').value=p.instructions||'';
   const delBtn=document.getElementById('ai-btn-del-preset');
   if(delBtn)delBtn.style.display='';
+  document.getElementById('ai-f-block-cache').checked=p.blockGemini4Cache!==false;
+  showForgeExtras(p);
   aiFillReasoningSelect(meta.id,p.apiType||meta.apiType,p.reasoning||'');
   document.getElementById('ai-f-search-max').value=(p.searchMaxUses!==null&&p.searchMaxUses!==undefined&&!isNaN(p.searchMaxUses))?String(p.searchMaxUses):'';
   document.getElementById('ai-f-search-engine').value=p.searchEngine||'parallel';
@@ -7374,6 +7508,8 @@ function aiNewPreset(providerId){
   document.getElementById('ai-f-inst').value='';
   const delBtn=document.getElementById('ai-btn-del-preset');
   if(delBtn)delBtn.style.display='none';
+  document.getElementById('ai-f-block-cache').checked=true;
+  showForgeExtras();
   aiFillReasoningSelect(meta.id,meta.apiType,'');
   document.getElementById('ai-f-search-max').value='';
   document.getElementById('ai-f-search-engine').value='parallel';
@@ -7381,6 +7517,7 @@ function aiNewPreset(providerId){
   aiRenderPresetList();
 }
 function aiOnProviderChange(){
+  showForgeExtras();
   const pid=document.getElementById('ai-f-provider').value;
   const meta=aiProviderMeta(pid);
   document.getElementById('ai-f-baseurl').value=meta.baseUrl;
@@ -7410,13 +7547,15 @@ function aiReadFormPreset(){
     maxOutputTokens: maxRaw==='' ? null : Math.max(0,Math.floor(Number(maxRaw))),
     maxInputTokens: (()=>{const v=(document.getElementById('ai-f-maxin')||{value:''}).value.trim();return v===''||isNaN(Number(v))?null:Math.max(0,Math.floor(Number(v)));})(),
     instructions: document.getElementById('ai-f-inst').value.trim(),
+    blockGemini4Cache: document.getElementById('ai-f-block-cache').checked,
+    apiAddition:readForgeExtras?.().preset,
     reasoning: (document.getElementById('ai-f-reasoning')||{value:''}).value||'',
     searchMaxUses: (()=>{const v=(document.getElementById('ai-f-search-max')||{value:''}).value.trim();return v===''||isNaN(Number(v))?null:Math.max(1,Math.min(10,Math.floor(Number(v))));})(),
     searchEngine: (document.getElementById('ai-f-search-engine')||{value:'parallel'}).value||'parallel'
   };
 }
 function aiSaveCurrentPreset(setActive){
-  const p=aiReadFormPreset();
+  let p;try{p=aiReadFormPreset();}catch(e){aiSetCfgStatus(e.message,'err');return null;}
   if(!p.baseUrl){aiSetCfgStatus('API 주소를 입력해 줘.','err');return null;}
   aiConfig.proxyUrl=document.getElementById('ai-f-proxy-url').value.trim().replace(/\/+$/,'');
   aiConfig.proxySecret=document.getElementById('ai-f-proxy-secret').value.trim();
@@ -7552,7 +7691,7 @@ function aiRenderFetchedModels(models, currentVal){
   pk.style.display='block';
 }
 async function aiFetchModels(){
-  const p=aiReadFormPreset();
+  let p;try{p=aiReadFormPreset();}catch(e){aiSetCfgStatus(e.message,'err');return null;}
   // 모달에 방금 입력한 프록시 주소도 임시 반영
   aiConfig.proxyUrl=document.getElementById('ai-f-proxy-url').value.trim().replace(/\/+$/,'');
   aiConfig.proxySecret=document.getElementById('ai-f-proxy-secret').value.trim();
@@ -7640,12 +7779,13 @@ async function aiCallModel(preset, systemText, messages, signal, opts){
       else genCfg.thinkingConfig={thinkingLevel:rsn};
     }
     const body={
+      ...(preset.blockGemini4Cache!==false && /^gemini-4(?:[.-]|$)/i.test(model) && /^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/i.test(base) ? {cacheControl:{mode:'OFF'}} : {}),
       systemInstruction:{parts:[{text:systemText}]},
       contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content},...aiImgParts(m,'gemini')]})),
       ...(Object.keys(genCfg).length?{generationConfig:genCfg}:{}),
       ...(ws?{tools:[{google_search:{}}]}:{})
     };
-    const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(body)},signal);
+    const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(withApiAddition(body,preset.apiAddition))},signal);
     const txt=await r.text();
     if(!r.ok)throw new Error(aiExtractHttpError(r.status,txt));
     const j=JSON.parse(txt);
@@ -7680,7 +7820,7 @@ async function aiCallModel(preset, systemText, messages, signal, opts){
     const baseMsgs=body.messages;
     let blocks=[];
     for(let round=0;round<3;round++){
-      const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(body)},signal);
+      const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(withApiAddition(body,preset.apiAddition))},signal);
       const txt=await r.text();
       if(!r.ok)throw new Error(aiExtractHttpError(r.status,txt));
       const j=JSON.parse(txt);
@@ -7723,7 +7863,7 @@ async function aiCallModel(preset, systemText, messages, signal, opts){
         ...(useTemp&&temp!==null?{temperature:temp}:{}),
         ...(maxTok?{max_output_tokens:maxTok}:{})
       };
-      const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(body)},signal);
+      const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(withApiAddition(body,preset.apiAddition))},signal);
       const txt=await r.text();
       return {ok:r.ok,status:r.status,txt};
     };
@@ -7764,7 +7904,7 @@ async function aiCallModel(preset, systemText, messages, signal, opts){
       ...(maxTok?{max_tokens:maxTok}:{}),
       ...((ws&&preset.provider==='vercel')?{tools:[(()=>{const eng=['parallel','perplexity','exa'].includes(preset.searchEngine)?preset.searchEngine:'parallel';return eng==='parallel'?{type:'vercel:parallel_search',config:{mode:'fast'}}:{type:'vercel:'+eng+'_search'};})()],tool_choice:'auto'}:{})
     };
-    const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(body)},signal);
+    const r=await aiTransportFetch(url,{method:'POST',headers,body:JSON.stringify(withApiAddition(body,preset.apiAddition))},signal);
     const txt=await r.text();
     return {ok:r.ok,status:r.status,txt};
   };

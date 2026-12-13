@@ -7075,7 +7075,7 @@ function aiSyncTempField(apiType){
   t.title=off?'Claude API(2026-10-21)는 temperature를 받지 않아서 보내지 않아.':'';
 }
 function aiOnApiTypeChange(){
-  showForgeExtras();
+  disableForgeExtras();
   const pid=document.getElementById('ai-f-provider').value;
   const at=document.getElementById('ai-f-apitype').value;
   const rs=document.getElementById('ai-f-reasoning');
@@ -7463,6 +7463,12 @@ function showForgeExtras(preset){
   readForgeExtras=apiAdditionEditor(document.getElementById('ai-f-extra-json'),
     [['preset','이 연결 전용']],{preset:preset?.apiAddition});
 }
+function disableForgeExtras(){
+  const host=document.getElementById('ai-f-extra-json');
+  const cb=host&&host.querySelector('input[type="checkbox"]');
+  if(!cb){showForgeExtras();return;}
+  if(cb.checked){cb.checked=false;cb.dispatchEvent(new Event('change'));}
+}
 function aiLoadPresetToForm(id){
   const p=aiConfig.presets.find(x=>x.id===id);
   if(!p)return;
@@ -7517,7 +7523,7 @@ function aiNewPreset(providerId){
   aiRenderPresetList();
 }
 function aiOnProviderChange(){
-  showForgeExtras();
+  disableForgeExtras();
   const pid=document.getElementById('ai-f-provider').value;
   const meta=aiProviderMeta(pid);
   document.getElementById('ai-f-baseurl').value=meta.baseUrl;
@@ -7528,7 +7534,7 @@ function aiOnProviderChange(){
     document.getElementById('ai-f-name').value=meta.label.split(' · ')[0];
   }
 }
-function aiReadFormPreset(){
+function aiReadFormPreset(skipExtras){
   const existing=aiConfig.presets.find(x=>x.id===aiEditingPresetId)||null;
   const typedKey=document.getElementById('ai-f-key').value.trim();
   const provider=document.getElementById('ai-f-provider').value;
@@ -7548,7 +7554,7 @@ function aiReadFormPreset(){
     maxInputTokens: (()=>{const v=(document.getElementById('ai-f-maxin')||{value:''}).value.trim();return v===''||isNaN(Number(v))?null:Math.max(0,Math.floor(Number(v)));})(),
     instructions: document.getElementById('ai-f-inst').value.trim(),
     blockGemini4Cache: document.getElementById('ai-f-block-cache').checked,
-    apiAddition:readForgeExtras?.().preset,
+    apiAddition: skipExtras ? (existing ? existing.apiAddition : undefined) : readForgeExtras?.().preset,
     reasoning: (document.getElementById('ai-f-reasoning')||{value:''}).value||'',
     searchMaxUses: (()=>{const v=(document.getElementById('ai-f-search-max')||{value:''}).value.trim();return v===''||isNaN(Number(v))?null:Math.max(1,Math.min(10,Math.floor(Number(v))));})(),
     searchEngine: (document.getElementById('ai-f-search-engine')||{value:'parallel'}).value||'parallel'
@@ -7613,6 +7619,7 @@ function aiImportConfig(e){
         if(!p||!p.id)return;
         const old=mineById.get(p.id);
         const merged={...p,apiKey:p.apiKey||(old?old.apiKey:'')};
+        if(!Object.hasOwn(p,'apiAddition')&&old&&old.apiAddition)merged.apiAddition=old.apiAddition;
         mineById.set(p.id,merged);
       });
       aiConfig.presets=[...mineById.values()];
@@ -7691,7 +7698,7 @@ function aiRenderFetchedModels(models, currentVal){
   pk.style.display='block';
 }
 async function aiFetchModels(){
-  let p;try{p=aiReadFormPreset();}catch(e){aiSetCfgStatus(e.message,'err');return null;}
+  let p;try{p=aiReadFormPreset(true);}catch(e){aiSetCfgStatus(e.message,'err');return null;}
   // 모달에 방금 입력한 프록시 주소도 임시 반영
   aiConfig.proxyUrl=document.getElementById('ai-f-proxy-url').value.trim().replace(/\/+$/,'');
   aiConfig.proxySecret=document.getElementById('ai-f-proxy-secret').value.trim();

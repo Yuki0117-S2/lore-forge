@@ -223,16 +223,17 @@ function findPlace(name, worldContext) {
     }
   }
 
-  // 2) world 컨텍스트 우선: 같은 world 내에서 alias 매칭
+  // 2) world 컨텍스트가 있으면 같은 world 내에서만 alias 매칭 (타 월드 좌표 혼입 방지)
   if (worldContext) {
     for (const [key, p] of Object.entries(PLACES)) {
       if (p.world === worldContext && p.alias && p.alias.includes(name)) {
         return { ...p, key };
       }
     }
+    return null;
   }
 
-  // 3) fallback: world 무관 alias 매칭 (첫 매칭)
+  // 3) world 컨텍스트가 없을 때만 전체 alias 매칭 (첫 매칭)
   for (const [key, p] of Object.entries(PLACES)) {
     if (p.alias && p.alias.includes(name)) {
       return { ...p, key };
@@ -649,7 +650,7 @@ async function renderWorldmap(params, env) {
     const ref = resolveRef(atRaw, worldCtx);
     if (ref) {
       markers.push({ origX: ref.x, origY: ref.y, isMe: true, label: '내 위치' });
-      if (!worldRaw && ref.refWorld) worldRaw = ref.refWorld;
+      if (!worldRaw && ref.refWorld) { worldRaw = ref.refWorld; worldCtx = ref.refWorld; }
     }
   }
 
@@ -671,7 +672,7 @@ async function renderWorldmap(params, env) {
         name: p.name,
         relation: p.relation,
       });
-      if (!worldRaw && pos.refWorld) worldRaw = pos.refWorld;
+      if (!worldRaw && pos.refWorld) { worldRaw = pos.refWorld; worldCtx = pos.refWorld; }
     }
   }
 
@@ -682,7 +683,7 @@ async function renderWorldmap(params, env) {
     const pos = resolveRef(ref, worldCtx);
     if (pos) {
       waypoints.push({ x: pos.x, y: pos.y });
-      if (!worldRaw && pos.refWorld) worldRaw = pos.refWorld;
+      if (!worldRaw && pos.refWorld) { worldRaw = pos.refWorld; worldCtx = pos.refWorld; }
     }
   }
 

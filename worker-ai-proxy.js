@@ -36,7 +36,7 @@ const BLOCKED_REQ_HEADERS = new Set([
 
 function corsHeaders(origin) {
   const h = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-LF-Proxy-Key',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin',
@@ -96,6 +96,10 @@ export default {
       return jsonResponse({ error: 'JSON 요청 형식이 올바르지 않습니다.' }, 400, origin);
     }
 
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return jsonResponse({ error: 'JSON 객체 형식의 요청이 필요합니다.' }, 400, origin);
+    }
+
     let target;
     try {
       target = new URL(String(payload.url || ''));
@@ -133,13 +137,13 @@ export default {
       });
 
       const ct = upstream.headers.get('content-type') || 'application/json; charset=utf-8';
-      const bodyBuf = await upstream.arrayBuffer();
+      const isNullBody = upstream.status === 101 || upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
+      const bodyBuf = isNullBody ? null : await upstream.arrayBuffer();
+      const respHeaders = { ...corsHeaders(origin) };
+      if (!isNullBody) respHeaders['Content-Type'] = ct;
       return new Response(bodyBuf, {
         status: upstream.status,
-        headers: {
-          'Content-Type': ct,
-          ...corsHeaders(origin),
-        },
+        headers: respHeaders,
       });
     } catch (e) {
       return jsonResponse(

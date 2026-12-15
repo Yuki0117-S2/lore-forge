@@ -66,7 +66,7 @@ function imgSize(b) {
   if (s4(0) === 'RIFF' && s4(8) === 'WEBP') {
     const c = s4(12);
     if (c === 'VP8 ') {                                   // 손실
-      if (b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+      if (b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
         return [((b[27] << 8 | b[26]) & 0x3fff), ((b[29] << 8 | b[28]) & 0x3fff)];
       }
       return null;
@@ -77,6 +77,7 @@ function imgSize(b) {
       return [(n & 0x3fff) + 1, ((n >>> 14) & 0x3fff) + 1];
     }
     if (c === 'VP8X') {                                   // 확장(알파/애니)
+      if (b.length < 30) return null;
       const le3 = (o) => b[o] | b[o + 1] << 8 | b[o + 2] << 16;
       return [le3(24) + 1, le3(27) + 1];
     }
@@ -86,16 +87,21 @@ function imgSize(b) {
   // JPEG: SOF0~SOF15 마커 스캔 (SOF4/8/12 = DHT/JPG/DAC 제외)
   if (b[0] === 0xff && b[1] === 0xd8) {
     let o = 2;
-    while (o + 9 < b.length) {
+    while (o < b.length) {
       if (b[o] !== 0xff) { o++; continue; }
-      const m = b[o + 1];
-      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { o += 2; continue; }
-      const len = b[o + 2] << 8 | b[o + 3];
+      while (o < b.length && b[o] === 0xff) o++;
+      if (o >= b.length) break;
+      const m = b[o++];
+      if (m === 0x00 || m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) continue;
+      if (m === 0xd9 || m === 0xda) break;
+      if (o + 1 >= b.length) break;
+      const len = (b[o] << 8) | b[o + 1];
       if (len < 2) return null;
       if ((m >= 0xc0 && m <= 0xcf) && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-        return [b[o + 7] << 8 | b[o + 8], b[o + 5] << 8 | b[o + 6]];
+        if (len < 7 || o + 6 >= b.length) return null;
+        return [(b[o + 5] << 8) | b[o + 6], (b[o + 3] << 8) | b[o + 4]];
       }
-      o += 2 + len;
+      o += len;
     }
   }
   return null;
@@ -162,9 +168,13 @@ const ERR_MSG = {
 };
 
 
-const esc = (v) => String(v ?? '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const esc = (v, n) => {
+  const raw = String(v ?? '');
+  const s = n > 0 ? Array.from(raw).slice(0, n).join('') : raw;
+  return s
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+};
 
 // ── 이미지 박스 (원본 크기 고정 — 띠는 바깥에 덧붙는다) ────────
 const CAM_IMG = { sq: [1024, 1024], p: [832, 1216], l: [1216, 832] };
@@ -268,10 +278,10 @@ function renderCam(params, dataURI, autoOri, errMsg) {
   if (!(zoom >= 1 && zoom <= 4)) zoom = 1;
 
   // 텍스트류
-  const badge = esc((params.get('bd') || (vid ? 'FHD 30' : '12M')).trim()).slice(0, 10);
-  const tcode = esc((params.get('tc') || '00:00:01').trim()).slice(0, 12);
+  const badge = esc((params.get('bd') || (vid ? 'FHD 30' : '12M')).trim(), 10);
+  const tcode = esc((params.get('tc') || '00:00:01').trim(), 12);
   const nl = (params.get('nl') || '').trim();
-  const say = esc((params.get('say') || '').trim()).slice(0, 40);
+  const say = esc((params.get('say') || '').trim(), 40);
   const zooms = camList(params.get('z'), '.6|1*|2|3|5|10');
   const modes = camList(params.get('m'), '인물 사진|사진*|동영상|더보기');
   const pf = (params.get('p') || '').split('\u00a7');
@@ -338,7 +348,7 @@ function renderCam(params, dataURI, autoOri, errMsg) {
     const nx = wide ? ix + IW - 78 : ix + IW - 78, ny = iy + IH - 78;
     s += `<circle cx="${nx}" cy="${ny}" r="42" fill="#000" opacity="0.55"/>`
       +  `<path d="M${nx - 8} ${ny - 16} a17 17 0 1 0 12 28 21 21 0 0 1-12-28z" fill="${NL_COL}"/>`
-      +  `<text x="${nx + 16}" y="${ny + 8}" text-anchor="middle" fill="${NL_COL}" font-size="24" font-weight="700">${esc(nl).slice(0,2)}</text>`;
+      +  `<text x="${nx + 16}" y="${ny + 8}" text-anchor="middle" fill="${NL_COL}" font-size="24" font-weight="700">${esc(nl, 2)}</text>`;
   }
 
   // ══ 상단 띠 (세로=위 / 가로=좌측 세로 스택) ══════════════════
@@ -663,21 +673,21 @@ function renderRec(params, dataURI, autoOri, errMsg) {
   // camc 계승 옵션
   const tone = (params.get('tone') || '').trim().toLowerCase();     // nv / ir / ''
   const isRec = (params.get('rec') || '1') !== '0';
-  const tcode = esc((params.get('tc') || '00:00:00').trim()).slice(0, 12);
+  const tcode = esc((params.get('tc') || '00:00:00').trim(), 12);
   const run = (params.get('run') || '') === '1';
-  const bat = esc((params.get('bat') || '84%').trim()).slice(0, 8);
+  const bat = esc((params.get('bat') || '84%').trim(), 8);
   const batWarn = bat.includes('-') || parseInt(bat, 10) <= 10;
-  const zm = esc((params.get('zm') || '').trim()).slice(0, 6);
+  const zm = esc((params.get('zm') || '').trim(), 6);
   const face = Math.max(0, Math.min(3, parseInt(params.get('face'), 10) || 0));
   const glitch = (params.get('glitch') || '') === '1';
   const memRaw = (params.get('mem') || '').trim();
   const sigRaw = (params.get('sig') || '').trim();
   const vuRaw = (params.get('vu') || '').trim();
-  const scn = esc((params.get('scn') || '').trim()).slice(0, 10);
-  const dateStamp = esc((params.get('date') || '').trim()).slice(0, 20);
+  const scn = esc((params.get('scn') || '').trim(), 10);
+  const dateStamp = esc((params.get('date') || '').trim(), 20);
   const afFail = (params.get('focus') || '') === '0';
   const fx = (params.get('fx') || '1') !== '0';   // fx=0 = 클린 화면 (노이즈·스캔라인·비네팅 OFF)
-  const say = esc((params.get('say') || '').trim()).slice(0, 40);
+  const say = esc((params.get('say') || '').trim(), 40);
 
   // camc 색: 나이트비전 연두 / IR 회백 / 컬러 모드는 흰색 UI
   const ui = tone === 'ir' ? '#e8e8e8' : (tone === 'nv' ? '#aef0c2' : '#f2f2f2');
@@ -969,8 +979,8 @@ function renderPol(params, dataURI, autoOri, errMsg, fontCss) {
 
   const th = polTheme(params);
   const run = (params.get('run') || '').trim() === '1';
-  const say = esc((params.get('say') || '').trim()).slice(0, 40);
-  const date = esc((params.get('date') || '').trim()).slice(0, 20);
+  const say = esc((params.get('say') || '').trim(), 40);
+  const date = esc((params.get('date') || '').trim(), 20);
 
   let tilt = parseFloat(params.get('tilt'));
   if (!(tilt >= -12 && tilt <= 12)) tilt = 0;
@@ -1148,9 +1158,9 @@ function renderFrame(params, dataURI, autoOri, errMsg) {
   }
   const mw = Math.round(S * matR);
 
-  const ti = esc((params.get('ti') || '').trim()).slice(0, 30);
-  const by = esc((params.get('by') || '').trim()).slice(0, 24);
-  const yr = esc((params.get('yr') || '').trim()).slice(0, 16);
+  const ti = esc((params.get('ti') || '').trim(), 30);
+  const by = esc((params.get('by') || '').trim(), 24);
+  const yr = esc((params.get('yr') || '').trim(), 16);
   const plq = (params.get('plq') || '').trim() !== '0' && !!(ti || by || yr);
 
   const lit = (params.get('lit') || '').trim() === '1';
@@ -1536,11 +1546,11 @@ function renderScope(params, dataURI, autoOri, errMsg) {
            : (rcRaw === 'ui' ? { main: TH.ui, under: '#000000' }
                              : { main: '#0a0d0c', under: '#ffffff' });
 
-  const rng = esc((params.get('rng') || '').trim()).slice(0, 10);
-  const wnd = esc((params.get('wnd') || '').trim()).slice(0, 10);
-  const zm  = esc((params.get('zm')  || '').trim()).slice(0, 8);
-  const ele = esc((params.get('ele') || '').trim()).slice(0, 8);
-  const say = esc((params.get('say') || '').trim()).slice(0, 44);
+  const rng = esc((params.get('rng') || '').trim(), 10);
+  const wnd = esc((params.get('wnd') || '').trim(), 10);
+  const zm  = esc((params.get('zm')  || '').trim(), 8);
+  const ele = esc((params.get('ele') || '').trim(), 8);
+  const say = esc((params.get('say') || '').trim(), 44);
 
   let lv = parseFloat(params.get('lv'));
   if (!(lv >= -20 && lv <= 20)) lv = 0;
@@ -1842,8 +1852,8 @@ function renderCctv(params, dataURI, autoOri, errMsg) {
   let zoom = parseFloat(cf[1]); if (!(zoom >= 1 && zoom <= 4)) zoom = 1;
 
   const chF = (params.get('ch') || 'CAM 01').split('\u00a7');
-  const chName = esc((chF[0] || 'CAM 01').trim()).slice(0, 16);
-  const chLoc = esc((chF[1] || '').trim()).slice(0, 20);
+  const chName = esc((chF[0] || 'CAM 01').trim(), 16);
+  const chLoc = esc((chF[1] || '').trim(), 20);
 
   const tsPos = CCTV_CORNERS.includes((params.get('ts') || '').trim().toLowerCase())
     ? params.get('ts').trim().toLowerCase() : 'tr';
@@ -1880,11 +1890,11 @@ function renderCctv(params, dataURI, autoOri, errMsg) {
   }
   const mot = motBoxes.length;
   const lost = (params.get('lost') || '') === '1';
-  const sp = esc((params.get('sp') || '').trim()).slice(0, 8);
-  const hdd = esc((params.get('hdd') || '').trim()).slice(0, 18);
+  const sp = esc((params.get('sp') || '').trim(), 8);
+  const hdd = esc((params.get('hdd') || '').trim(), 18);
   const fx = (params.get('fx') || '1') !== '0';
-  const say = esc((params.get('say') || '').trim()).slice(0, 40);
-  const nos = esc((params.get('nos') || 'NO SIGNAL').trim()).slice(0, 16);
+  const say = esc((params.get('say') || '').trim(), 40);
+  const nos = esc((params.get('nos') || 'NO SIGNAL').trim(), 16);
 
   const gf = (params.get('grid') || '').split('\u00a7');
   const gridOn = (gf[0] || '').trim() === '4';
@@ -2231,7 +2241,7 @@ async function renderTalk(params, dataURI, autoOri, errMsg) {
   const [par, ax, ay] = CAM_ANCHOR[(cf[0] || 'c').trim().toLowerCase()] || CAM_ANCHOR.c;
   let zoom = parseFloat(cf[1]); if (!(zoom >= 1 && zoom <= 4)) zoom = 1;
 
-  const nm = esc((params.get('nm') || '').trim()).slice(0, 20);
+  const nm = esc((params.get('nm') || '').trim(), 20);
   const sayRaw = (params.get('say') || '').replace(/\r/g, '').slice(0, 400);
   const nx = (params.get('nx') || '1') !== '0';
 
@@ -2505,7 +2515,7 @@ async function renderChar(params) {
   const rx   = sk === 'rm' ? 6 : sk === 'mod' ? 22 : 16;
 
   const P = 40, GAP = 26;
-  const ti = esc((params.get('ti') || '').trim()).slice(0, 30);
+  const ti = esc((params.get('ti') || '').trim(), 30);
   const tiH = ti ? 78 : 0;
 
   // ── 격자 계산 ──
@@ -2636,8 +2646,8 @@ async function renderChar(params) {
       const big = n === 1;
       const nmFs = big ? 58 : (horiz ? 34 : 30);
       const sbFs = big ? 28 : 21;
-      const nm = esc((nms[idx] || '').trim()).slice(0, 20);
-      const sb = esc((sbs[idx] || '').trim()).slice(0, 24);
+      const nm = esc((nms[idx] || '').trim(), 20);
+      const sb = esc((sbs[idx] || '').trim(), 24);
       let o = '', cy2 = y + nmFs * 0.9;
       if (nm) {
         o += `<text x="${x}" y="${cy2.toFixed(1)}" font-family="${FF}" font-size="${nmFs}"`
@@ -2667,7 +2677,7 @@ async function renderChar(params) {
       const gFs = big ? 26 : 20;
       for (const [label, val, g, cOwn] of gauges.slice(0, 8)) {
         const col = cOwn || gaugeCol(label, acc);
-        o += `<text x="${x}" y="${cy2.toFixed(1)}" font-family="${FF}" font-size="${gFs}" fill="${dim}">${esc(label).slice(0, 8)}</text>`
+        o += `<text x="${x}" y="${cy2.toFixed(1)}" font-family="${FF}" font-size="${gFs}" fill="${dim}">${esc(label, 8)}</text>`
           +  `<text x="${(x + w).toFixed(1)}" y="${cy2.toFixed(1)}" text-anchor="end" font-family="${FF}"`
           +  ` font-size="${gFs}" fill="${ui}">${esc(val)}</text>`;
         const by = cy2 + 10;
@@ -2687,9 +2697,9 @@ async function renderChar(params) {
       plains.slice(0, lim).forEach(([label, val], k) => {
         const gx = x + (k % sCols) * colW;
         const gy = cy2 + Math.floor(k / sCols) * sStep;
-        o += `<text x="${gx}" y="${gy.toFixed(1)}" font-family="${FF}" font-size="${sFs}" fill="${dim}">${esc(label).slice(0, 8)}</text>`
+        o += `<text x="${gx}" y="${gy.toFixed(1)}" font-family="${FF}" font-size="${sFs}" fill="${dim}">${esc(label, 8)}</text>`
           +  `<text x="${(gx + colW - (sCols > 1 ? 24 : 0)).toFixed(1)}" y="${gy.toFixed(1)}" text-anchor="end"`
-          +  ` font-family="${FF}" font-size="${sFs}" font-weight="700" fill="${ui}">${esc(val).slice(0, 12)}</text>`;
+          +  ` font-family="${FF}" font-size="${sFs}" font-weight="700" fill="${ui}">${esc(val, 12)}</text>`;
       });
       cy2 += Math.ceil(Math.min(plains.length, lim) / sCols) * sStep;
 
@@ -2793,12 +2803,13 @@ async function renderId(params, imgURI) {
   const dim = light ? '#6d6880' : '#9b95ad';
   const line = light ? '#00000024' : '#ffffff26';
 
-  const ti = esc((params.get('ti') || '').trim()).slice(0, 34);
-  const nm = esc((params.get('nm') || '').trim()).slice(0, 20);
-  const sb = esc((params.get('sb') || '').trim()).slice(0, 30);
-  const no = esc((params.get('no') || '').trim()).slice(0, 28);
-  const ex = esc((params.get('exp') || '').trim()).slice(0, 24);
-  const seal = esc((params.get('seal') || '').trim()).slice(0, 8);
+  const ti = esc((params.get('ti') || '').trim(), 34);
+  const nmRaw = (params.get('nm') || '').trim();
+  const nm = esc(nmRaw, 20);
+  const sb = esc((params.get('sb') || '').trim(), 30);
+  const no = esc((params.get('no') || '').trim(), 28);
+  const ex = esc((params.get('exp') || '').trim(), 24);
+  const seal = esc((params.get('seal') || '').trim(), 8);
   const sigOn = (params.get('sig') || '') === '1';
   // code= 로 코드 표기 제어. 생략 시 스킨 기본값 (gov·crim 바코드 / corp QR / fant 없음)
   let code = (params.get('code') || '').trim().toLowerCase();
@@ -2874,8 +2885,8 @@ async function renderId(params, imgURI) {
     fields.forEach((it, k) => {
       const gx = fx + (k % cols) * (fw / cols);
       const gy = fy + Math.floor(k / cols) * step;
-      o += `<text x="${gx}" y="${gy}" font-family="${FF}" font-size="${(fs * 0.86).toFixed(1)}" fill="${dim}" letter-spacing="1">${esc((it[0] || '').trim()).slice(0, 10)}</text>`
-        +  `<text x="${(gx + labW).toFixed(1)}" y="${gy}" font-family="${FF}" font-size="${fs}" font-weight="600" fill="${ui}">${esc((it[1] || '').trim()).slice(0, 22)}</text>`;
+      o += `<text x="${gx}" y="${gy}" font-family="${FF}" font-size="${(fs * 0.86).toFixed(1)}" fill="${dim}" letter-spacing="1">${esc((it[0] || '').trim(), 10)}</text>`
+        +  `<text x="${(gx + labW).toFixed(1)}" y="${gy}" font-family="${FF}" font-size="${fs}" font-weight="600" fill="${ui}">${esc((it[1] || '').trim(), 22)}</text>`;
     });
     return o;
   };
@@ -3031,7 +3042,7 @@ async function renderId(params, imgURI) {
     } else if (!embOff) {
       s += `<path d="M${ex0} ${ey0 - 44} L${ex0 + 40} ${ey0 - 20} L${ex0 + 40} ${ey0 + 16} L${ex0} ${ey0 + 52} L${ex0 - 40} ${ey0 + 16} L${ex0 - 40} ${ey0 - 20} Z"`
         +  ` fill="${mixHex(acc, '#000000', 0.15)}" stroke="${mixHex(acc, '#000000', 0.45)}" stroke-width="3"/>`
-        +  `<text x="${ex0}" y="${ey0 + 14}" text-anchor="middle" font-family="${FF}" font-size="34" font-weight="700" fill="${base}">${(nm || '?').slice(0, 1)}</text>`;
+        +  `<text x="${ex0}" y="${ey0 + 14}" text-anchor="middle" font-family="${FF}" font-size="34" font-weight="700" fill="${base}">${esc(nmRaw || '?', 1)}</text>`;
     }
     s += `<text x="${W / 2}" y="${CY + 210 - eUp}" text-anchor="middle" font-family="${FF}" font-size="34" font-weight="700" fill="${mixHex(ui, acc, 0.25)}" letter-spacing="5">${ti}</text>`;
     const pw = embOff ? 300 : 264, px = (W - pw) / 2, py = CY + 238 - eUp;
@@ -3297,10 +3308,10 @@ function renderAtk(params, dataURI, autoOri, errMsg, fontCss) {
   const rPrev = Math.max(0, Math.min(1, hPrev / (hMax || 1)));
   const rNow = Math.max(0, Math.min(1, hNow / (hMax || 1)));
 
-  const nm = esc((params.get('nm') || '').trim()).slice(0, 40);
-  const rk = esc((params.get('rk') || '').trim()).slice(0, 20);
+  const nm = esc((params.get('nm') || '').trim(), 40);
+  const rk = esc((params.get('rk') || '').trim(), 20);
   const dmgRaw = (params.get('dmg') || '').trim();
-  const dmgTxt = dmgRaw === '' ? '' : (/^miss$/i.test(dmgRaw) ? 'MISS' : '-' + esc(dmgRaw).slice(0, 12));
+  const dmgTxt = dmgRaw === '' ? '' : (/^miss$/i.test(dmgRaw) ? 'MISS' : '-' + esc(dmgRaw, 12));
 
   const dpf = (params.get('dp') || '').split('\u00a7');
   const dpx = Math.max(0, Math.min(100, atkNum(dpf[0], 50)));

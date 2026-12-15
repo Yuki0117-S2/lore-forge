@@ -33,8 +33,9 @@ function isAllowedAiTarget(rawUrl) {
   try { u = new URL(String(rawUrl || '')) } catch { return { ok: false, error: '올바른 API 주소가 아닙니다.' } }
   const host = u.hostname.toLowerCase()
   if (u.protocol === 'https:' && AI_PROXY_ALLOWED_HOSTS.has(host)) return { ok: true, url: u }
-  if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === '127.0.0.1' || host === 'localhost')) {
-    if (Number(u.port || 80) === LOCAL_PORT) return { ok: false, error: '자기 자신으로는 중계할 수 없습니다.' }
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]')) {
+    const defPort = u.protocol === 'https:' ? 443 : 80
+    if (Number(u.port || defPort) === LOCAL_PORT) return { ok: false, error: '자기 자신으로는 중계할 수 없습니다.' }
     return { ok: true, url: u }
   }
   return { ok: false, error: `허용되지 않은 AI API 주소입니다: ${host}` }
@@ -44,23 +45,34 @@ function readJsonBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     const chunks = []
     let total = 0
+    let done = false
     req.on('data', chunk => {
+      if (done) return
       total += chunk.length
       if (total > maxBytes) {
-        reject(new Error('요청 크기가 10MB를 초과했습니다.'))
-        req.destroy()
+        done = true
+        req.pause()
+        const err = new Error('요청 크기가 10MB를 초과했습니다.')
+        err.statusCode = 413
+        reject(err)
         return
       }
       chunks.push(chunk)
     })
     req.on('end', () => {
+      if (done) return
+      done = true
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'))
       } catch {
         reject(new Error('JSON 요청 형식이 올바르지 않습니다.'))
       }
     })
-    req.on('error', reject)
+    req.on('error', err => {
+      if (done) return
+      done = true
+      reject(err)
+    })
   })
 }
 
@@ -75,8 +87,17 @@ async function handleAiProxy(req, res) {
   try {
     payload = await readJsonBody(req, AI_PROXY_MAX_BYTES)
   } catch (e) {
+    const status = (e && e.statusCode) || 400
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+    if (status === 413) headers.Connection = 'close'
+    res.writeHead(status, headers)
+    res.end(JSON.stringify({ error: (e && e.message) || '요청을 읽지 못했습니다.' }))
+    return
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-    res.end(JSON.stringify({ error: e.message || '요청을 읽지 못했습니다.' }))
+    res.end(JSON.stringify({ error: 'JSON 객체 형식의 요청이 필요합니다.' }))
     return
   }
 
@@ -105,7 +126,7 @@ async function handleAiProxy(req, res) {
 
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), AI_PROXY_TIMEOUT_MS)
-  req.on('close', () => { if (!res.writableEnded) ac.abort() })
+  res.on('close', () => { if (!res.writableEnded) ac.abort() })
 
   try {
     const upstream = await fetch(check.url.toString(), {
@@ -115,18 +136,20 @@ async function handleAiProxy(req, res) {
       redirect: 'error',
       signal: ac.signal,
     })
-    clearTimeout(timer)
     const ct = upstream.headers.get('content-type') || 'application/json; charset=utf-8'
-    const buf = Buffer.from(await upstream.arrayBuffer())
-    res.writeHead(upstream.status, {
-      'Content-Type': ct,
-      'Cache-Control': 'no-store',
-    })
-    res.end(buf)
+    const isNullBody = upstream.status === 204 || upstream.status === 205 || upstream.status === 304
+    const buf = isNullBody ? null : Buffer.from(await upstream.arrayBuffer())
+    clearTimeout(timer)
+    if (res.writableEnded || res.destroyed) return
+    const respHeaders = { 'Cache-Control': 'no-store' }
+    if (!isNullBody) respHeaders['Content-Type'] = ct
+    res.writeHead(upstream.status, respHeaders)
+    if (isNullBody) res.end()
+    else res.end(buf)
   } catch (e) {
     clearTimeout(timer)
     const msg = e && e.name === 'AbortError' ? 'AI 서버 응답 시간이 초과되었거나 요청이 취소되었습니다.' : ('AI 서버 연결 실패: ' + (e && e.message ? e.message : String(e)))
-    if (!res.headersSent) {
+    if (!res.headersSent && !res.destroyed) {
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
       res.end(JSON.stringify({ error: msg }))
     }
@@ -140,6 +163,19 @@ if (process.platform === 'win32') {
 
 let staticServer = null
 
+const STATIC_ALLOWED_EXTS = new Set([
+  '.html', '.css', '.ico', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.woff', '.woff2'
+])
+const STATIC_BLOCKED_DIRS = new Set(['_backup', 'node_modules'])
+
+function isAllowedStaticPath(relPath) {
+  const segs = relPath.split(/[\\/]+/).filter(Boolean)
+  if (!segs.length) return false
+  if (segs.some(s => s.startsWith('.') || STATIC_BLOCKED_DIRS.has(s.toLowerCase()))) return false
+  const ext = path.extname(segs[segs.length - 1]).toLowerCase()
+  return STATIC_ALLOWED_EXTS.has(ext)
+}
+
 function contentType(filePath) {
   const ext = path.extname(filePath).toLowerCase()
   if (ext === '.html') return 'text/html; charset=utf-8'
@@ -149,7 +185,11 @@ function contentType(filePath) {
   if (ext === '.ico') return 'image/x-icon'
   if (ext === '.png') return 'image/png'
   if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.gif') return 'image/gif'
   if (ext === '.svg') return 'image/svg+xml; charset=utf-8'
+  if (ext === '.woff2') return 'font/woff2'
+  if (ext === '.woff') return 'font/woff'
   return 'application/octet-stream'
 }
 
@@ -177,7 +217,13 @@ function startLocalServer() {
           return
         }
         if (pathname === '/api/ai-proxy' && req.method === 'POST') {
-          void handleAiProxy(req, res)
+          handleAiProxy(req, res).catch((err) => {
+            console.error('[LoreForge] AI proxy 처리 예외:', err)
+            if (!res.headersSent && !res.destroyed) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+              res.end(JSON.stringify({ error: '로컬 AI 중계 처리 중 오류가 발생했습니다.' }))
+            }
+          })
           return
         }
 
@@ -186,7 +232,7 @@ function startLocalServer() {
         const root = __dirname
         const requested = path.normalize(path.join(root, pathname))
         const rel = path.relative(root, requested)
-        if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        if (rel.startsWith('..') || path.isAbsolute(rel) || !isAllowedStaticPath(rel)) {
           res.writeHead(403)
           res.end('Forbidden')
           return

@@ -7578,11 +7578,11 @@ function toggleToc(){
 }
 
 // 스크롤 시 TOC 활성 표시 자동 업데이트
-const allAnchors=['en-1','en-2','en-3','en-4','en-5','en-6','en-7','en-8','en-9','dnd-good','dnd-neutral','dnd-evil','tb-en','tb-dnd','un-h','un-1','un-2','un-3','un-4','un-5','un-6','un-8','un-9','ai-style-h','ai-style-full','ai-style-summary'];
+const allAnchors=['en-1','en-2','en-3','en-4','en-5','en-6','en-7','en-8','en-9','dnd-good','dnd-neutral','dnd-evil','tb-en','tb-dnd','tb-gemini','un-h','un-1','un-2','un-7','un-8','un-9','un-3','un-4','un-5','un-6','ai-style-h','ai-style-full','ai-style-summary'];
 const contentArea=document.querySelector('.content-area');
-if(contentArea){
+{
   let scrollTimeout=null;
-  contentArea.addEventListener('scroll',()=>{
+  const onTocScroll=()=>{
     clearTimeout(scrollTimeout);
     scrollTimeout=setTimeout(()=>{
       let active=null;
@@ -7594,10 +7594,12 @@ if(contentArea){
       }
       if(active){
         document.querySelectorAll('.toc-sec-btn').forEach(b=>b.classList.remove('active'));
-        document.querySelectorAll(`.toc-sec-btn[onclick*="${active}"]`).forEach(b=>b.classList.add('active'));
+        document.querySelectorAll(`.toc-sec-btn[onclick*="'${active}'"]`).forEach(b=>b.classList.add('active'));
       }
     },100);
-  });
+  };
+  if(contentArea) contentArea.addEventListener('scroll',onTocScroll,{passive:true});
+  window.addEventListener('scroll',onTocScroll,{passive:true});
 }
 function copyText(text){
   if(navigator.clipboard&&window.isSecureContext){
@@ -7688,11 +7690,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('toggle', function(e){
     const el = e.target;
     if(!curQuery || !el.open || !el.classList || !el.classList.contains('ref-item')) return;
-    if(marked.indexOf(el) !== -1) return;
+    const body = el.querySelector('.ref-body');
+    if(!body || marked.indexOf(el) !== -1 || marked.indexOf(body) !== -1) return;
     if(el.style.display !== 'none'){
       // summary만 칠해져 있던 카드 → 본문 마저 칠하기
-      const body = el.querySelector('.ref-body');
-      if(body) highlight(body, curQuery);
+      highlight(body, curQuery);
     }
   }, true);
 

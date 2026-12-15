@@ -713,10 +713,10 @@ function renderGroupCategories(meta) {
       .filter(([_, p]) => worldKeys.has(p.world));
 
     html += `
-    <div class="cat-block" data-cat="group-${gk}">
+    <div class="cat-block" data-cat="group-${esc(gk)}">
       <div class="cat-header">
         <div class="cat-num">CATEGORY ${String(catNum).padStart(2, '0')}</div>
-        <div><span class="cat-icon">${g.icon || '🌍'}</span><span class="cat-title">${esc(g.label || gk)}</span></div>
+        <div><span class="cat-icon">${esc(g.icon || '🌍')}</span><span class="cat-title">${esc(g.label || gk)}</span></div>
         <div class="cat-sub">월드 ${worldEntries.length}개 · 장소 ${placeEntries.length}개</div>
       </div>
 
@@ -744,7 +744,7 @@ function renderWorldList(worldEntries) {
     const name = worldDisplayName(key, w);
     const aliasChips = (w.alias || []).map(a => `<span class="alias-chip">${esc(a)}</span>`).join('');
     return `
-    <details class="tip-item" data-sec="world-${key}">
+    <details class="tip-item" data-sec="world-${esc(key)}">
       <summary>🗺️ ${esc(name)}<span class="summary-meta">${esc(key)}</span></summary>
       <div class="tip-body">
         <div class="place-meta">
@@ -768,7 +768,7 @@ function renderPlaceList(placeEntries, worlds) {
     const aliasChips = (p.alias || []).map(a => `<span class="alias-chip">${esc(a)}</span>`).join('');
     const worldName = worlds[p.world] ? worldDisplayName(p.world, worlds[p.world]) : p.world;
     return `
-    <details class="tip-item" data-sec="place-${key}">
+    <details class="tip-item" data-sec="place-${esc(key)}">
       <summary>📍 ${esc(name)}<span class="summary-meta">${esc(p.world)} · ${p.x},${p.y}</span></summary>
       <div class="tip-body">
         <div class="place-meta">
@@ -803,8 +803,8 @@ function renderToc() {
     const secs = cat.querySelectorAll('.tip-item');
 
     html += `
-    <button class="toc-ch-btn" onclick="toggleCh(this)" data-target="${catId}">
-      <span>${icon} ${esc(title)}</span>
+    <button class="toc-ch-btn" onclick="toggleCh(this)" data-target="${esc(catId)}">
+      <span>${esc(icon)} ${esc(title)}</span>
       <span class="toc-ch-arrow">▶</span>
     </button>
     <div class="toc-sections">
@@ -817,12 +817,16 @@ function renderToc() {
       const meta = clone.querySelector('.summary-meta');
       if (meta) meta.remove();
       const secTitle = clone.textContent.trim();
-      html += `<button class="toc-sec-btn" onclick="jumpTo('${catId}','${secId}')">${esc(secTitle)}</button>`;
+      html += `<button class="toc-sec-btn" data-target-cat="${esc(catId)}" data-target-sec="${esc(secId)}">${esc(secTitle)}</button>`;
     });
     html += `</div>`;
   });
 
   tocInner.innerHTML = html;
+  tocInner.onclick = function(e) {
+    const btn = e.target.closest('.toc-sec-btn');
+    if (btn) jumpTo(btn.dataset.targetCat, btn.dataset.targetSec);
+  };
 }
 
 function toggleCh(btn) {
@@ -842,7 +846,7 @@ function toggleCh(btn) {
 }
 
 function jumpTo(catId, secId) {
-  const sec = document.querySelector(`[data-sec="${secId}"]`);
+  const sec = Array.from(document.querySelectorAll('details.tip-item[data-sec]')).find(el => el.dataset.sec === secId);
   if (sec) {
     sec.setAttribute('open', '');
     sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -949,6 +953,7 @@ function dbgOnClick(event) {
   if (!DBG_WORLD) return;
   const img = event.currentTarget;
   const rect = img.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
   const clickX = event.clientX - rect.left;
   const clickY = event.clientY - rect.top;
   const realX = Math.round(clickX * DBG_WORLD.w / rect.width);
@@ -1062,7 +1067,10 @@ async function loadAutoPrompt() {
   }
   updateTotal();
   setTimeout(updateTotal, 1500);   // 동적 렌더(비동기 로딩) 후 개수 갱신
-  document.addEventListener('map:rendered', updateTotal);   // 메타 로딩이 늦어도 렌더 직후 갱신
+  document.addEventListener('map:rendered', function(){
+    if(input.value.trim()) apply();
+    else updateTotal();
+  });   // 메타 로딩이 늦어도 렌더 직후 갱신/재검색
 
   function removeBadges(){
     badges.forEach(function(b){ if(b.parentNode) b.parentNode.removeChild(b); });
@@ -1173,10 +1181,10 @@ async function loadAutoPrompt() {
   document.addEventListener('toggle', function(e){
     const el = e.target;
     if(!curQuery || !el.open || !el.classList || !el.classList.contains('tip-item')) return;
-    if(marked.indexOf(el) !== -1) return;
+    const body = el.querySelector('.tip-body');
+    if(!body || marked.indexOf(el) !== -1 || marked.indexOf(body) !== -1) return;
     if(el.style.display !== 'none'){
-      const body = el.querySelector('.tip-body');
-      if(body) highlight(body, curQuery);
+      highlight(body, curQuery);
     }
   }, true);
 

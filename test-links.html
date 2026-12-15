@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>16개 템플릿 검증</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0d0d14;
+    color: #e7e9ea;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    padding: 24px;
+    max-width: 800px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 20px; color: #8889CD; margin-bottom: 8px; }
+  p.sub { font-size: 13px; color: #71767b; margin-bottom: 20px; }
+  .card {
+    background: #1a1724;
+    border: 1px solid #2a2535;
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+  }
+  .card-num {
+    display: inline-block;
+    background: #8889CD;
+    color: #0d0d14;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 4px;
+    padding: 2px 7px;
+    margin-right: 8px;
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #DDAACC;
+  }
+  .card a {
+    display: block;
+    margin-top: 8px;
+    color: #8889CD;
+    font-size: 12px;
+    word-break: break-all;
+    text-decoration: none;
+  }
+  .card a:hover { text-decoration: underline; color: #DDAACC; }
+  .card .desc {
+    font-size: 12px;
+    color: #71767b;
+    margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+<h1>템플릿 검증 페이지 (16개)</h1>
+<p class="sub">각 링크를 클릭해서 렌더링 확인. 도메인: i.winter0.workers.dev</p>
+
+<div class="card">
+  <span class="card-num">01</span><span class="card-title">insta</span>
+  <div class="desc">인스타그램 피드 게시물</div>
+  <a href="https://i.winter0.workers.dev/?t=insta&p=@winter_dev,12400,42,2시간 전,벚꽃이 만개한 공원 풍경,봄이 왔다 🌸,[Spring has come],%23봄 %23벚꽃 %23일상&c=유진,너무 예쁘다!,,24|민수,어디야 여기?,,12" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">02</span><span class="card-title">twitter</span>
+  <div class="desc">트위터 트윗 + 답글</div>
+  <a href="https://i.winter0.workers.dev/?t=twitter&p=@dev_winter,겨울,3시간,오늘 드디어 프로젝트 완성했다. 3개월짜리 대장정 끝!,[Finally done with the project!],완성 축하 스크린샷,128,340,45,1820,95,verified&r=민지,@minji_,1시간,축하해! 대단하다 진짜,42|준서,@junseo,45분,고생했어 형 ㅋㅋ,18" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">03</span><span class="card-title">kakao</span>
+  <div class="desc">카카오톡 단체 채팅방</div>
+  <a href="https://i.winter0.workers.dev/?t=kakao&r=프로젝트팀,2025년 5월 8일,4&m=선배,오늘 회의 몇시지?,오후 2:30,2|겨울,3시요!,오후 2:31,,me|민수,ㅇㅇ 3시 맞음,오후 2:31,1|선배,ㅋㅋ 알겠어 그때 보자,오후 2:32,3" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">04</span><span class="card-title">reddit</span>
+  <div class="desc">레딧 게시글 + 댓글</div>
+  <a href="https://i.winter0.workers.dev/?t=reddit&p=r/programming,u/winter_dev,5시간,SVG에서 foreignObject 렌더링이 왜 이렇게 어려운가,브라우저마다 flex 해석이 달라서 3단 레이아웃이 깨진다. 결국 단일 컬럼으로 갔다.,342,28&c=codeMaster,맞아 나도 같은 문제 겪음,3시간,89|webDev99,인라인 블록이 답이었구나,2시간,45" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">05</span><span class="card-title">lock</span>
+  <div class="desc">아이폰 잠금화면</div>
+  <a href="https://i.winter0.workers.dev/?t=lock&time=9:41,5월 8일 목요일&n=msg,메시지,겨울,오빠 밥 먹었어?,지금|kakao,카카오톡,프로젝트팀,선배: 회의 시작합니다,2분 전|insta,Instagram,winter_dev님이 좋아요를 눌렀습니다,방금" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">06</span><span class="card-title">email</span>
+  <div class="desc">이메일</div>
+  <a href="https://i.winter0.workers.dev/?t=email&p=김선배,senior@company.com,겨울,프로젝트 최종 리뷰 요청,2025년 5월 8일 오후 3:00,안녕하세요 겨울님%0A%0A첨부된 문서 검토 부탁드립니다.%0A수정사항 있으면 내일까지 알려주세요.%0A%0A감사합니다." target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">07</span><span class="card-title">story</span>
+  <div class="desc">인스타그램 스토리</div>
+  <a href="https://i.winter0.workers.dev/?t=story&p=@winter_dev,14분 전,노을이 지는 한강 풍경,오늘 하루도 수고했어 🌅" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">08</span><span class="card-title">search</span>
+  <div class="desc">구글 검색 결과</div>
+  <a href="https://i.winter0.workers.dev/?t=search&q=SVG foreignObject 렌더링,약 1만개&r=MDN Web Docs,https://developer.mozilla.org,foreignObject는 SVG 내에 다른 XML 네임스페이스의 요소를 포함할 수 있게 합니다|Stack Overflow,https://stackoverflow.com,foreignObject 내부에서 flex 레이아웃이 작동하지 않는 문제 해결법|CSS-Tricks,https://css-tricks.com,SVG 안에서 HTML을 렌더링하는 완벽 가이드&a=foreignObject flex 버그|SVG HTML 렌더링|foreignObject 대안" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">09</span><span class="card-title">news</span>
+  <div class="desc">뉴스 기사</div>
+  <a href="https://i.winter0.workers.dev/?t=news&p=테크일보,IT,SVG 렌더링 기술의 새로운 돌파구,브라우저 호환성 문제를 해결한 단일 컬럼 접근법,김기자,2025.05.08,기술 컨퍼런스 발표 장면,웹 개발 커뮤니티에서 SVG foreignObject의 렌더링 한계를 극복하는 새로운 방법론이 제시되었다. 기존 3단 레이아웃 대신 단일 컬럼 구조를 채택하여 크로스 브라우저 호환성을 확보했다." target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">10</span><span class="card-title">doc</span>
+  <div class="desc">공문서/서류</div>
+  <a href="https://i.winter0.workers.dev/?t=doc&p=겨울 주식회사,프로젝트 완료 보고서,2025년 상반기 개발 현황,2025.05.08&i=프로젝트명:SNS 템플릿 시스템|담당자:겨울|기간:2025.02 ~ 2025.05|상태:완료&b=16개 소셜미디어 템플릿의 CSS 최적화 및 SVG 렌더링 호환성 작업을 완료하였습니다. discord-full 템플릿은 단일 컬럼 재설계로 해결하였습니다.&f=위와 같이 보고합니다,겨울 주식회사" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">11</span><span class="card-title">board</span>
+  <div class="desc">게시판 목록</div>
+  <a href="https://i.winter0.workers.dev/?t=board&b=개발자 게시판,1284&tabs=전체|인기|공지|자유&p=hot,SVG foreignObject 완전 정복기,겨울,2시간 전,342,89,12|notice,5월 정기 업데이트 안내,관리자,1일 전,1205,45,3|normal,React에서 상태관리 어떻게 하세요?,신입개발,3시간 전,128,23,8" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">12</span><span class="card-title">discord</span>
+  <div class="desc">디스코드 채팅 (심플)</div>
+  <a href="https://i.winter0.workers.dev/?t=discord&ch=개발토론,프로젝트 관련 논의&m=겨울,인디고,봇,오후 3:00,discord-full 단일 컬럼으로 재설계 완료!,[🎉3]|선배,로즈,관리자,오후 3:01,오 진짜? 드디어 해결했구나|민수,샌드,,오후 3:02,ㅋㅋㅋ 축하해" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">13</span><span class="card-title">voice</span>
+  <div class="desc">디스코드 음성 채널</div>
+  <a href="https://i.winter0.workers.dev/?t=voice&s=개발서버,겨울&tc=일반|공지|개발토론&v=코딩방,겨울:인디고:online:stream|선배:로즈:online:|민수:샌드:idle:mute;회의실,팀장:파랑:dnd:" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">14</span><span class="card-title">discord-full ⭐</span>
+  <div class="desc">디스코드 전체 뷰 (단일 컬럼 재설계)</div>
+  <a href="https://i.winter0.workers.dev/?t=discord-full&s=개발서버,겨울&sv=개발:%238889CD|게임:%23BB6688|음악:%23CCAA88&tc=일반|공지|개발토론|자유&vc=코딩방,겨울,선배;회의실,민수&ch=개발토론,프로젝트 관련 자유 토론&d=2025년 5월 8일&m=겨울,인디고,오후 2:30,드디어 discord-full 단일 컬럼 완성!|선배,로즈,오후 2:31,오 진짜? foreignObject에서도 되는 거야?|겨울,인디고,오후 2:32,ㅇㅇ flex 중첩 없이 inline-block으로 해결함|민수,샌드,오후 2:35,ㅋㅋ 대박 축하해|선배,로즈,오후 2:36,고생했다 겨울아" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">15</span><span class="card-title">stream</span>
+  <div class="desc">트위치 스트리밍</div>
+  <a href="https://i.winter0.workers.dev/?t=stream&p=겨울TV,심야 코딩 방송 - SVG 렌더링 도전기,1247,코드 에디터가 보이는 화면,개발 프로그래밍 코딩&c=system:겨울TV 채팅방에 오신 것을 환영합니다!|팬1:핑크:와 드디어 해결??|겨울TV:인디고:네 ㅋㅋ 단일 컬럼이 답이었어요|팬2:샌드:대박 ㅊㅋㅊㅋ|팬3:로즈:클립 박제 ㅋㅋㅋ" target="_blank">→ 열기</a>
+</div>
+
+<div class="card">
+  <span class="card-num">16</span><span class="card-title">post</span>
+  <div class="desc">게시판 글 상세</div>
+  <a href="https://i.winter0.workers.dev/?t=post&p=개발자 게시판,hot,SVG foreignObject 완전 정복기,겨울,2025.05.08 14:30,342,89,3개월간 삽질한 SVG foreignObject 렌더링 문제를 드디어 해결했습니다. 핵심은 3단 flex를 버리고 단일 컬럼 + inline-block 구조로 전환한 것입니다.&c=선배,14:35,오 이거 정리 잘했네 북마크함|>겨울,14:36,감사합니다 선배!,op|민수,14:40,나도 같은 문제 있었는데 이 방법 써봐야겠다" target="_blank">→ 열기</a>
+</div>
+
+</body>
+</html>

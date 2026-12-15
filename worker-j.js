@@ -337,7 +337,7 @@ function calTheme(url) {
 }
 
 // 일정 파싱: 일§내용[§색] | ...  (선택 필드는 통째로 생략 — 빈 §§ 금지 원칙)
-function calEvents(e) {
+function calEvents(e, maxDay = 31) {
   return (e || '').split('|').map(r => r.trim()).filter(Boolean).map(r => {
     const seg = r.split('\u00a7');
     const day = parseInt(seg[0], 10);
@@ -351,7 +351,7 @@ function calEvents(e) {
     } else {
       txt = seg[1] || '';
     }
-    return (day >= 1 && day <= 31 && txt) ? { day, txt, color } : null;
+    return (day >= 1 && day <= maxDay && txt) ? { day, txt, color } : null;
   }).filter(Boolean);
 }
 
@@ -365,13 +365,12 @@ function renderCal(html, url) {
   const acc = th.acc || th.bg || '#8889CD';
   const dark = th.style === 'dark';
 
-  const events = calEvents(url.searchParams.get('e'));
-  const todayRaw = parseInt(url.searchParams.get('d') || '', 10);
-
   const firstDow = new Date(y, m - 1, 1).getDay(); // 0=일
   const daysIn = new Date(y, m, 0).getDate();
   const totalCells = firstDow + daysIn;
   const rows = Math.ceil(totalCells / 7);
+  const events = calEvents(url.searchParams.get('e'), daysIn);
+  const todayRaw = parseInt(url.searchParams.get('d') || '', 10);
   const today = (todayRaw >= 1 && todayRaw <= daysIn) ? todayRaw : 0;
 
   // 날짜별 일정 매핑
@@ -1410,8 +1409,9 @@ export default {
         let yC = parseInt(pC[0], 10); if (!(yC >= 1900 && yC <= 2200)) yC = nowC.getFullYear();
         let mC = parseInt(pC[1], 10); if (!(mC >= 1 && mC <= 12)) mC = nowC.getMonth() + 1;
         const labelC = pC[2] || '';
-        const rowsC = Math.ceil((new Date(yC, mC - 1, 1).getDay() + new Date(yC, mC, 0).getDate()) / 7);
-        const evC = calEvents(url.searchParams.get('e'));
+        const daysInC = new Date(yC, mC, 0).getDate();
+        const rowsC = Math.ceil((new Date(yC, mC - 1, 1).getDay() + daysInC) / 7);
+        const evC = calEvents(url.searchParams.get('e'), daysInC);
 
         let base = 32; // .cal 상하 패딩
         base += 18 + 32 + (labelC ? 21 : 0); // head 패딩(4+14) + 제목줄 + 부제

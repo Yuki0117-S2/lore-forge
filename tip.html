@@ -4250,10 +4250,10 @@ renderContent();
   document.addEventListener('toggle', function(e){
     const el = e.target;
     if(!curQuery || !el.open || !el.classList || !el.classList.contains('tip-item')) return;
-    if(marked.indexOf(el) !== -1) return;
+    const body = el.querySelector('.tip-body');
+    if(!body || marked.indexOf(el) !== -1 || marked.indexOf(body) !== -1) return;
     if(el.style.display !== 'none'){
-      const body = el.querySelector('.tip-body');
-      if(body) highlight(body, curQuery);
+      highlight(body, curQuery);
     }
   }, true);
 

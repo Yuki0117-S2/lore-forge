@@ -497,17 +497,23 @@ function debounce(fn,ms){let t;return function(){clearTimeout(t);t=setTimeout(()
 /* ───────── 경량 마크다운 렌더러 ───────── */
 function inlineMd(t){
   let s=esc(t);
-  const codes=[];
+  const codes=[],links=[];
   s=s.replace(/`([^`]+)`/g,(m,c)=>{codes.push(c);return '\u0001C'+(codes.length-1)+'\u0001';});
   s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,'<em>[이미지: $1]</em>');
-  s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,txt,url)=>{
+    const safe=/^(?:https?:\/\/|mailto:|#|\/(?!\/))/i.test(url);
+    if(!safe)return txt;
+    links.push('<a href="'+url.replace(/"/g,'&quot;').replace(/'/g,'&#39;')+'" target="_blank" rel="noopener noreferrer">');
+    return '\u0001L'+(links.length-1)+'\u0001'+txt+'</a>';
+  });
   s=s.replace(/\*\*\*([^*]+)\*\*\*/g,'<strong><em>$1</em></strong>');
   s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
   s=s.replace(/(^|[^*\w])\*([^*\n]+)\*/g,'$1<em>$2</em>');
   s=s.replace(/(^|[^_\w])__([^_\n]+)__/g,'$1<strong>$2</strong>');
   s=s.replace(/~~([^~]+)~~/g,'<del>$1</del>');
   s=s.replace(/\\([\\`*_{}\[\]()#+\-.!|>~])/g,'$1');
-  s=s.replace(/\u0001C(\d+)\u0001/g,(m,i)=>'<code>'+esc(codes[+i])+'</code>');
+  s=s.replace(/\u0001L(\d+)\u0001/g,(m,i)=>links[+i]);
+  s=s.replace(/\u0001C(\d+)\u0001/g,(m,i)=>'<code>'+codes[+i]+'</code>');
   return s;
 }
 function isTableSep(l){return /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(l)&&l.includes('-');}
@@ -532,9 +538,24 @@ function alignsFrom(sep){
     return 'l';
   });
 }
-function mdRender(src){
+function hasDetailsOpenAttr(attrStr){
+  if(!attrStr)return false;
+  const stripped=attrStr.replace(/=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g,'');
+  return /(?:^|\s)open(?:\s|$)/i.test(stripped);
+}
+function findUnquotedDetailsIdx(line){
+  const re=/`+[^`]*`+|(<details(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>)/gi;
+  let m;
+  while((m=re.exec(line))!==null){
+    if(m[1])return m.index;
+  }
+  return -1;
+}
+function mdRender(src,depth,sharedFences){
+  depth=depth||0;
   if(!src||!src.trim())return '<div class="hint">미리볼 내용이 없어.</div>';
-  const fences=[];
+  if(depth>8)return '<p>'+esc(src)+'</p>';
+  const fences=sharedFences||[];
   let s=String(src).replace(/\r\n?/g,'\n');
   s=s.replace(/(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)\n?\1/g,(m,f,lang,code)=>{
     fences.push('<pre class="md-pre"><code>'+esc(code)+'</code></pre>');
@@ -547,8 +568,8 @@ function mdRender(src){
     const ln=lines[i], tr=ln.trim();
     if(!tr){i++;continue;}
     const fm=tr.match(/^\u0000F(\d+)\u0000$/);
-    if(fm){out+=fences[+fm[1]];i++;continue;}
-    if(/^(\s*)(---|\*\*\*|___)\s*$/.test(ln)&&!isTableSep(ln)){out+='<hr>';i++;continue;}
+    if(fm&&fences[+fm[1]]!==undefined){out+=fences[+fm[1]];i++;continue;}
+    if(/^(\s*)(-{3,}|\*{3,}|_{3,})\s*$/.test(ln)){out+='<hr>';i++;continue;}
     const h=tr.match(/^(#{1,6})\s+(.*)$/);
     if(h){const lv=h[1].length;out+='<h'+lv+'>'+inlineMd(h[2])+'</h'+lv+'>';i++;continue;}
     /* 표 */
@@ -564,16 +585,44 @@ function mdRender(src){
     if(/^\s*>/.test(ln)){
       const buf=[];
       while(i<lines.length&&/^\s*>/.test(lines[i])){buf.push(lines[i].replace(/^\s*>\s?/,''));i++;}
-      out+='<blockquote>'+mdRender(buf.join('\n'))+'</blockquote>';continue;
+      out+='<blockquote>'+mdRender(buf.join('\n'),depth+1,fences)+'</blockquote>';continue;
     }
-    /* HTML details 통과 */
-    if(/^\s*<details/i.test(ln)){
+    /* HTML details 통과 (중첩 깊이·속성 따옴표 추적) */
+    const detOpenRe=/^\s*<details(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>/i;
+    if(detOpenRe.test(ln)){
       const buf=[];
-      while(i<lines.length){buf.push(lines[i]);if(/<\/details>/i.test(lines[i])){i++;break;}i++;}
+      let detDepth=0, closed=false;
+      const tagRe=/`+[^`]*`+|(<details(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>|<\/details\s*>)/gi;
+      while(i<lines.length){
+        const cur=lines[i];
+        tagRe.lastIndex=0;
+        let tm, endIdx=-1;
+        while((tm=tagRe.exec(cur))!==null){
+          if(!tm[1])continue;
+          if(/^<\/details\s*>/i.test(tm[1]))detDepth--;
+          else detDepth++;
+          if(detDepth<=0){endIdx=tm.index+tm[1].length;closed=true;break;}
+        }
+        if(closed){
+          buf.push(cur.slice(0,endIdx));
+          const tail=cur.slice(endIdx);
+          if(tail.trim()){lines[i]=tail;}
+          else{i++;}
+          break;
+        }
+        buf.push(cur);
+        i++;
+      }
       const raw=buf.join('\n');
-      const sm=raw.match(/<summary>([\s\S]*?)<\/summary>/i);
-      const inner=raw.replace(/<details[^>]*>/i,'').replace(/<\/details>/i,'').replace(/<summary>[\s\S]*?<\/summary>/i,'');
-      out+='<details'+(/\sopen/i.test(buf[0])?' open':'')+'><summary>'+esc(sm?sm[1]:'펼쳐보기')+'</summary>'+mdRender(inner)+'</details>';
+      const openMatch=raw.match(/^\s*<details(\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>/i);
+      const isOpen=hasDetailsOpenAttr(openMatch&&openMatch[1]);
+      let rest=raw.replace(detOpenRe,'');
+      if(closed)rest=rest.replace(/<\/details\s*>\s*$/i,'');
+      let sumText='펼쳐보기';
+      const sm=rest.match(/^\s*<summary(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?>([\s\S]*?)<\/summary>/i);
+      if(sm){sumText=sm[1];rest=rest.slice(sm[0].length);}
+      const bodyHtml=(rest.trim()&&rest.trim()!==raw.trim())?mdRender(rest,depth+1,fences):'<div class="hint">미리볼 내용이 없어.</div>';
+      out+='<details'+(isOpen?' open':'')+'><summary>'+esc(sumText)+'</summary>'+bodyHtml+'</details>';
       continue;
     }
     /* 리스트 */
@@ -589,7 +638,14 @@ function mdRender(src){
     }
     /* 문단 */
     const buf=[];
-    while(i<lines.length&&lines[i].trim()&&!/^\s*(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|<details)/.test(lines[i])&&!/^\u0000F\d+\u0000$/.test(lines[i].trim())&&!(lines[i].includes('|')&&isTableSep(lines[i+1]||''))){
+    while(i<lines.length&&lines[i].trim()&&!/^\s*(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|(?:-{3,}|\*{3,}|_{3,})\s*$)/i.test(lines[i])&&!detOpenRe.test(lines[i])&&!/^\u0000F\d+\u0000$/.test(lines[i].trim())&&!(lines[i].includes('|')&&isTableSep(lines[i+1]||''))){
+      const inlineDetIdx=findUnquotedDetailsIdx(lines[i]);
+      if(inlineDetIdx>0){
+        const head=lines[i].slice(0,inlineDetIdx);
+        if(head.trim())buf.push(head);
+        lines[i]=lines[i].slice(inlineDetIdx);
+        break;
+      }
       buf.push(lines[i]);i++;
     }
     if(buf.length)out+='<p>'+buf.map(inlineMd).join('<br>')+'</p>';
@@ -598,15 +654,21 @@ function mdRender(src){
   return out||'<div class="hint">미리볼 내용이 없어.</div>';
 }
 function buildList(items,depth){
+  const MAX_LIST_DEPTH=12;
   let html='',i=0;
   const ordered=items.length&&items[0].ord;
   html+=ordered?'<ol>':'<ul>';
   while(i<items.length){
     const it=items[i];
-    if(it.ind>depth){
+    if(it.ind>depth&&depth<MAX_LIST_DEPTH){
       const sub=[];
       while(i<items.length&&items[i].ind>depth){sub.push(items[i]);i++;}
-      html=html.replace(/<\/li>$/,'')+buildList(sub,depth+1)+'</li>';
+      let minInd=sub[0].ind;
+      for(let k=1;k<sub.length;k++)if(sub[k].ind<minInd)minInd=sub[k].ind;
+      const nextDepth=Math.min(MAX_LIST_DEPTH,Math.max(depth+1,minInd));
+      const subHtml=buildList(sub,nextDepth);
+      if(html.endsWith('</li>')) html=html.slice(0,-5)+subHtml+'</li>';
+      else html+='<li>'+subHtml+'</li>';
       continue;
     }
     if(it.task)html+='<li class="task"><input type="checkbox" disabled'+(it.done?' checked':'')+'>'+inlineMd(it.text)+'</li>';
@@ -696,7 +758,7 @@ function splitByDelim(line,delim,maxCols){
 function parseTableInput(){
   const raw=$('#t-in').value;
   const info=$('#t-detect');
-  if(!raw.trim()){T.headers=[];T.rows=[];T.aligns=[];info.textContent='입력하면 자동으로 읽어.';return;}
+  if(!raw.trim()){T.headers=[];T.rows=[];T.aligns=[];info.textContent='입력하면 자동으로 읽어.';renderGrid();buildTableOut();return;}
   const lines=raw.replace(/\r\n?/g,'\n').split('\n').filter(l=>l.trim()!=='');
   const useHeader=$('#t-header').checked;
   let src=null,note='';
@@ -725,7 +787,10 @@ function parseTableInput(){
   }else note='구분자: '+(delim==='\t'?'탭':delim==='sp'?'공백 2칸+':'"'+delim+'"');
 
   const maxCols=$('#t-cols').value==='auto'?0:+$('#t-cols').value;
-  if((delim===','||delim===';')&&raw.includes('"'))src=parseCSVLike(raw.replace(/\r\n?/g,'\n'),delim);
+  if((delim===','||delim===';')&&raw.includes('"')){
+    src=parseCSVLike(raw.replace(/\r\n?/g,'\n'),delim);
+    if(maxCols>0) src=src.map(r=>r.length>maxCols?r.slice(0,maxCols-1).concat(r.slice(maxCols-1).join(delim)):r);
+  }
   else src=lines.map(l=>splitByDelim(l,delim,maxCols));
 
   T.aligns=[];
@@ -898,10 +963,6 @@ $('#t-sample').onclick=()=>{
   $('#t-in').value='!요약- 대화 내용을 3줄로 요약합니다\n!교정- 맞춤법과 어색한 문장을 다듬습니다\n!시점- 서술 시점을 3인칭으로 전환합니다\n!상태- 현재 호감도와 상태창을 출력합니다';
   parseTableInput();
 };
-$('#t-out').addEventListener('click',function(){
-  const r=document.createRange();r.selectNodeContents(this);
-  const s=window.getSelection();s.removeAllRanges();s.addRange(r);
-});
 
 /* ═════════ 리스트 도구 ═════════ */
 const getLMode=seg('#l-mode','m',()=>buildList2());

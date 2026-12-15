@@ -2081,11 +2081,14 @@ function renderSidebar(){
   const list=document.getElementById('char-list');const proj=getProject();list.innerHTML='';
   if(!proj){document.getElementById('char-count').textContent='0명';return;}
   proj.characters.forEach(char=>{
-    const[bg,fg]=COLORS[char.colorIdx];
+    const[bg,fg]=COLORS[char.colorIdx]||COLORS[0];
+    const cd=char.data||{};
     const item=document.createElement('div');item.className='char-item'+(char.id===proj.currentCharId?' active':'');
     item.dataset.charId=char.id;
     item.onclick=()=>selectCharacter(char.id);
-    item.innerHTML=`<div class="char-avatar" style="background:${bg};color:${fg}">${esc(String(char.data.name||'?')[0].toUpperCase())}</div><div class="char-info"><div class="char-name-label">${esc(char.data.name||'이름 없음')}</div><div class="char-role-label">${esc(char.data.role||'역할 미정')}</div></div><button class="char-del" onclick="deleteCharacter('${char.id}',event)">×</button>`;
+    item.innerHTML=`<div class="char-avatar" style="background:${bg};color:${fg}">${esc(String(cd.name||'?')[0].toUpperCase())}</div><div class="char-info"><div class="char-name-label">${esc(cd.name||'이름 없음')}</div><div class="char-role-label">${esc(cd.role||'역할 미정')}</div></div><button class="char-del" type="button">×</button>`;
+    const delBtn=item.querySelector('.char-del');
+    if(delBtn)delBtn.onclick=(e)=>deleteCharacter(char.id,e);
     list.appendChild(item);
   });
   document.getElementById('char-count').textContent=proj.characters.length+'명';
@@ -2097,7 +2100,7 @@ function renderCharEditor(){
   const char=getCurrentChar();
   normalizeCharacterData(char);
   if(!char){container.innerHTML=`<div class="empty-state"><div class="empty-state-icon">🎭</div><div class="empty-state-text">캐릭터를 선택하거나 추가해봐</div><div class="empty-state-sub">왼쪽 사이드바 ＋ 버튼을 눌러</div></div>`;return;}
-  const d=char.data;const[bg]=COLORS[char.colorIdx];
+  const d=char.data;const[bg]=COLORS[char.colorIdx]||COLORS[0];
 
   const outfitAll=[...new Set([...OUTFIT_CHIPS_F,...OUTFIT_CHIPS_M])];
 
@@ -2296,7 +2299,7 @@ function renderCharEditor(){
 
   if(ghostList.length){
     const overlay=document.createElement('div');overlay.className='modal-overlay';
-    const items=ghostList.map(g=>`<div style="margin-bottom:6px;"><span style="color:var(--accent);font-weight:bold;">${g.split(':')[0]}:</span><br><span style="user-select:text;-webkit-user-select:text;color:var(--text);font-size:13px;">${g.split(':').slice(1).join(':').trim()}</span></div>`).join('');
+    const items=ghostList.map(g=>`<div style="margin-bottom:6px;"><span style="color:var(--accent);font-weight:bold;">${esc(g.split(':')[0])}:</span><br><span style="user-select:text;-webkit-user-select:text;color:var(--text);font-size:13px;">${esc(g.split(':').slice(1).join(':').trim())}</span></div>`).join('');
     overlay.innerHTML=`<div class="modal" style="width:380px;max-width:calc(100vw - 32px);">
       <div class="modal-title">⚠️ 유령 칩 감지</div>
       <div style="font-size:12px;color:var(--text2);line-height:1.6;">현재 UI에 없는 칩이 감지되었습니다.<br>확인을 누르면 제거됩니다.<br>유지하려면 취소 후 ＋ 버튼으로 먼저 등록해주세요.</div>
@@ -2377,9 +2380,16 @@ function uniqStrings(arr){
   return out;
 }
 
-function normalizeCharacterData(char){
-  if(!char)return;
-  char.tagData=char.tagData||{};
+function normalizeCharacterData(char,idx){
+  if(!char||typeof char!=='object')return;
+  if(typeof char.id!=='string'||!char.id.trim())char.id='c'+Date.now()+'_'+(idx||0);
+  if(!Number.isInteger(char.colorIdx)||char.colorIdx<0||char.colorIdx>=COLORS.length){
+    char.colorIdx=(typeof idx==='number'?idx:0)%COLORS.length;
+  }
+  if(!char.data||typeof char.data!=='object'||Array.isArray(char.data))char.data={};
+  if(!Array.isArray(char.relations))char.relations=[];
+  if(!Array.isArray(char.traits))char.traits=[];
+  char.tagData=(char.tagData&&typeof char.tagData==='object'&&!Array.isArray(char.tagData))?char.tagData:{};
   ['personality','habit','like','dislike','must','never'].forEach(k=>{
     char.tagData[k]=uniqStrings(char.tagData[k]||[]);
   });
@@ -2388,28 +2398,55 @@ function normalizeCharacterData(char){
   char.bdsmChips=uniqStrings(char.bdsmChips||[]);
 }
 
-function normalizeAllData(){
-  Object.values(projects||{}).forEach(p=>{
-    (p.characters||[]).forEach(normalizeCharacterData);
-    (p.lorebook||[]).forEach(it=>{if(it&&!Array.isArray(it.keywords))it.keywords=[];});
+function normalizeProjectData(p){
+  if(!p||typeof p!=='object'||Array.isArray(p))return;
+  if(!Array.isArray(p.characters))p.characters=[];
+  p.characters=p.characters.filter(c=>c&&typeof c==='object'&&!Array.isArray(c));
+  const seenCharIds=new Set();
+  p.characters.forEach((c,i)=>{
+    normalizeCharacterData(c,i);
+    if(seenCharIds.has(c.id)){
+      c.id='c'+Date.now()+'_'+i+'_'+Math.random().toString(36).slice(2,6);
+    }
+    seenCharIds.add(c.id);
   });
+  if(p.currentCharId&&!seenCharIds.has(p.currentCharId)){
+    p.currentCharId=p.characters.length?p.characters[0].id:null;
+  }
+  if(!Array.isArray(p.lorebook))p.lorebook=[];
+  p.lorebook=p.lorebook.filter(it=>it&&typeof it==='object'&&!Array.isArray(it));
+  const seenLbIds=new Set();
+  p.lorebook.forEach((it,i)=>{
+    if(typeof it.id!=='string'||!it.id.trim()||seenLbIds.has(it.id)){
+      it.id='lb_'+Date.now()+'_'+i+'_'+Math.random().toString(36).slice(2,6);
+    }
+    seenLbIds.add(it.id);
+    if(!Array.isArray(it.keywords))it.keywords=[];
+  });
+  if(!p.globalTagData||typeof p.globalTagData!=='object'||Array.isArray(p.globalTagData))p.globalTagData={};
+}
+
+function normalizeAllData(){
+  Object.values(projects||{}).forEach(normalizeProjectData);
 }
 
 function updateSidebarCurrentChar(char){
   if(!char)return;
-  const item=document.querySelector(`.char-item[data-char-id="${char.id}"]`);
+  const nm=String((char.data&&char.data.name)||'');
+  const rl=String((char.data&&char.data.role)||'');
+  const item=Array.from(document.querySelectorAll('.char-item')).find(el=>el.dataset.charId===char.id);
   if(item){
     const avatar=item.querySelector('.char-avatar');
     const name=item.querySelector('.char-name-label');
     const role=item.querySelector('.char-role-label');
-    if(avatar)avatar.textContent=(char.data.name||'?')[0].toUpperCase();
-    if(name)name.textContent=char.data.name||'이름 없음';
-    if(role)role.textContent=char.data.role||'역할 미정';
+    if(avatar)avatar.textContent=(nm||'?')[0].toUpperCase();
+    if(name)name.textContent=nm||'이름 없음';
+    if(role)role.textContent=rl||'역할 미정';
   }
   const mob=document.getElementById('mob-char-select');
   if(mob){
-    const opt=mob.querySelector(`option[value="${char.id}"]`);
-    if(opt)opt.textContent=char.data.name||'이름 없음';
+    const opt=Array.from(mob.options).find(o=>o.value===char.id);
+    if(opt)opt.textContent=nm||'이름 없음';
   }
 }
 
@@ -4327,13 +4364,58 @@ function getStateForDrive(){
   return cloneJsonSafe(getFullState());
 }
 
+function isValidProjectShape(p){
+  if(!p||typeof p!=='object'||Array.isArray(p))return false;
+  const hasName=typeof p.name==='string'&&p.name.trim().length>0;
+  const hasChars=Array.isArray(p.characters);
+  const hasLb=Array.isArray(p.lorebook);
+  const hasWorld=!!(p.world&&typeof p.world==='object'&&!Array.isArray(p.world));
+  const hasOutput=!!(p.output&&typeof p.output==='object'&&!Array.isArray(p.output));
+  const hasRules=!!(p.rules&&typeof p.rules==='object'&&!Array.isArray(p.rules));
+  return hasName||(hasChars&&(hasWorld||hasOutput||hasRules||hasLb));
+}
+
 function applyStateFromSync(state){
   if(!state||typeof state!=='object')throw new Error('동기화 데이터 형식이 잘못됐어.');
-  projects=state.projects||{};
-  currentProjectId=state.currentProjectId||Object.keys(projects)[0]||null;
-  if(state.customChips){customChips=state.customChips;saveCustomChips();}
-  normalizeCustomChips();
-  renderProjectDropdown();loadProjectUI();updatePreview();
+  const rawProjs=state.projects;
+  if(!rawProjs||typeof rawProjs!=='object'||Array.isArray(rawProjs)||Object.keys(rawProjs).length===0){
+    throw new Error('동기화 슬롯에 유효한 프로젝트가 없어. 현재 데이터를 보호하려고 불러오지 않았어.');
+  }
+  const nextProjects={};
+  Object.keys(rawProjs).forEach(pid=>{
+    const p=rawProjs[pid];
+    if(isValidProjectShape(p)){
+      const copy=cloneJsonSafe(p);
+      if(!copy.id)copy.id=pid;
+      normalizeProjectData(copy);
+      nextProjects[pid]=copy;
+    }
+  });
+  if(Object.keys(nextProjects).length===0){
+    throw new Error('동기화 슬롯에 유효한 프로젝트가 없어. 현재 데이터를 보호하려고 불러오지 않았어.');
+  }
+  const nextPid=(state.currentProjectId&&nextProjects[state.currentProjectId])?state.currentProjectId:(Object.keys(nextProjects)[0]||null);
+  const hasNextChips=!!(state.customChips&&typeof state.customChips==='object'&&!Array.isArray(state.customChips));
+  const nextChips=hasNextChips?cloneJsonSafe(state.customChips):cloneJsonSafe(customChips);
+
+  const prevProjects=projects;
+  const prevPid=currentProjectId;
+  const prevChips=cloneJsonSafe(customChips);
+  try{
+    projects=nextProjects;
+    currentProjectId=nextPid;
+    if(hasNextChips){customChips=nextChips;saveCustomChips();}
+    normalizeAllData();
+    normalizeCustomChips();
+    renderProjectDropdown();loadProjectUI();updatePreview();
+  }catch(err){
+    projects=prevProjects;
+    currentProjectId=prevPid;
+    customChips=prevChips;
+    try{saveCustomChips();}catch(_){}
+    try{renderProjectDropdown();loadProjectUI();updatePreview();}catch(_){}
+    throw err;
+  }
   return lfCommitUserLoad('동기화 데이터 저장 실패');
 }
 
@@ -4383,10 +4465,12 @@ const lfStore=(()=>{
   let writeLocked=true;
   let seq=0;
   let committedSeq=0;
+  let forceSeqShift=0;
   let debounceTimer=null;
   let writeChain=Promise.resolve();
   let queuedDebounced=false;
   let unsavedWarning=false;
+  let multiTabNotified=false;
   let lastBackupData=null;
   let inFlightBackupData=null;
   let migrationMeta=null;
@@ -4396,6 +4480,9 @@ const lfStore=(()=>{
   let persistRequested=false;
   let handlersInstalled=false;
   let migratedJustNow=false;
+  const tabId=(globalThis.crypto&&typeof globalThis.crypto.randomUUID==='function')
+    ? globalThis.crypto.randomUUID()
+    : ('tab_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10));
 
   function idbReq(req){
     return new Promise((resolve,reject)=>{
@@ -4517,15 +4604,26 @@ const lfStore=(()=>{
       if(!raw)return null;
       const p=JSON.parse(raw);
       if(!p||typeof p!=='object'||typeof p.data!=='string'||!Number.isFinite(Number(p.seq)))return null;
-      return {seq:Number(p.seq),savedAt:p.savedAt||'',data:p.data};
+      const baseSeq=(p.baseSeq!==undefined&&p.baseSeq!==null&&Number.isFinite(Number(p.baseSeq)))?Number(p.baseSeq):null;
+      const pTabId=typeof p.tabId==='string'?p.tabId:null;
+      return {seq:Number(p.seq),baseSeq,tabId:pTabId,savedAt:p.savedAt||'',data:p.data};
     }catch(e){return null;}
+  }
+  function isSamePending(a,b){
+    return !!(a&&b&&a.seq===b.seq&&a.baseSeq===b.baseSeq&&a.tabId===b.tabId&&a.savedAt===b.savedAt&&a.data===b.data);
+  }
+  function removePendingIfSame(target){
+    try{
+      const cur=readPending();
+      if(isSamePending(cur,target))localStorage.removeItem(LF_PENDING_KEY);
+    }catch(e){}
   }
   function clearPendingIfStale(targetSeq){
     try{
       const p=readPending();
       if(!p)return;
-      if(targetSeq===undefined||p.seq<=targetSeq){
-        localStorage.removeItem(LF_PENDING_KEY);
+      if(targetSeq===undefined||p.seq<=targetSeq||(p.tabId!==tabId&&p.baseSeq!==null&&p.baseSeq<targetSeq)){
+        removePendingIfSame(p);
       }
     }catch(e){}
   }
@@ -4533,13 +4631,18 @@ const lfStore=(()=>{
     if(mode!=='idb'||writeLocked)return true;
     const hasPendingWork=(debounceTimer!==null)||(seq>committedSeq);
     if(!hasPendingWork)return true;
+    const curPending=readPending();
+    if(curPending&&curPending.tabId!==tabId){
+      if(curPending.baseSeq!==null&&curPending.baseSeq>committedSeq)return true;
+      if(curPending.seq>=seq&&(curPending.baseSeq===null||curPending.baseSeq>=committedSeq))return true;
+    }
     try{
       if(projects&&Object.keys(projects).length>0){
         saveCurrentProjectFromUI();
         normalizeAllData();
       }
       const data=JSON.stringify(canonicalState({projects,currentProjectId,customChips}));
-      localStorage.setItem(LF_PENDING_KEY,JSON.stringify({seq,savedAt:new Date().toISOString(),data}));
+      localStorage.setItem(LF_PENDING_KEY,JSON.stringify({seq,baseSeq:committedSeq,tabId,savedAt:new Date().toISOString(),data}));
       return true;
     }catch(e){
       console.error('[LoreForge] 비상 사본(pending) 저장 실패:',e);
@@ -4570,37 +4673,93 @@ const lfStore=(()=>{
       }
     });
   }
-  async function writeStateRecord(stateObj,targetSeq,savedAt){
+  async function writeStateRecord(stateObj,targetSeq,savedAt,opts){
+    const force=!!(opts&&opts.force);
     const db=await openDB();
-    const tx=openTx(db,['state'],'readwrite',false);
-    const done=txDone(tx);
-    tx.objectStore('state').put({
-      projects:stateObj.projects,
-      currentProjectId:stateObj.currentProjectId,
-      customChips:stateObj.customChips,
-      savedAt:savedAt||new Date().toISOString(),
-      seq:targetSeq
-    },'main');
-    await done;
+    return await new Promise((resolve,reject)=>{
+      const tx=openTx(db,['state'],'readwrite',false);
+      const store=tx.objectStore('state');
+      let conflictErr=null;
+      let writtenSeq=targetSeq;
+      tx.oncomplete=()=>resolve(writtenSeq);
+      tx.onerror=()=>reject(conflictErr||tx.error||new Error('IndexedDB 트랜잭션 실패'));
+      tx.onabort=()=>reject(conflictErr||tx.error||new Error('IndexedDB 트랜잭션 중단'));
+      const getReq=store.get('main');
+      getReq.onerror=()=>reject(getReq.error||new Error('IndexedDB 읽기 실패'));
+      getReq.onsuccess=()=>{
+        const existing=getReq.result;
+        const diskSeq=(existing&&Number.isFinite(Number(existing.seq)))?Number(existing.seq):0;
+        if(!force&&diskSeq>committedSeq){
+          conflictErr=new Error('다른 탭에서 더 최신 변경(seq '+diskSeq+')이 저장되어 덮어쓰기를 막았어.');
+          conflictErr.code='LF_SEQ_CONFLICT';
+          conflictErr.diskSeq=diskSeq;
+          try{tx.abort();}catch(_){reject(conflictErr);}
+          return;
+        }
+        writtenSeq=force?Math.max(targetSeq,diskSeq+1):targetSeq;
+        store.put({
+          projects:stateObj.projects,
+          currentProjectId:stateObj.currentProjectId,
+          customChips:stateObj.customChips,
+          savedAt:savedAt||new Date().toISOString(),
+          seq:writtenSeq,
+          tabId
+        },'main');
+      };
+    });
   }
-  async function writeStateWithRetry(stateObj,targetSeq,savedAt,errLabel){
+  async function writeStateWithRetry(stateObj,targetSeq,savedAt,errLabel,opts){
+    const force=!!(opts&&opts.force);
     // M1: 이미 더 최신 seq가 기록됐으면 낡은 스냅샷으로 덮어쓰지 않음
-    if(targetSeq<=committedSeq)return true;
+    if(!force&&targetSeq<=committedSeq)return true;
     const delays=[0,100,300];
     let lastErr=null;
     for(let i=0;i<delays.length;i++){
       if(delays[i]>0)await new Promise(r=>setTimeout(r,delays[i]));
-      if(targetSeq<=committedSeq)return true;
+      if(!force&&targetSeq<=committedSeq)return true;
       try{
-        await writeStateRecord(stateObj,targetSeq,savedAt);
-        committedSeq=Math.max(committedSeq,targetSeq);
-        clearPendingIfStale(committedSeq);
+        const writtenSeq=await writeStateRecord(stateObj,targetSeq,savedAt,{force});
+        const delta=Math.max(0,writtenSeq-targetSeq);
+        const hadNewerEdits=seq>targetSeq;
+        const extraEdits=Math.max(0,seq-targetSeq);
+        if(delta>0)forceSeqShift+=delta;
+        committedSeq=Math.max(committedSeq,writtenSeq);
+        seq=hadNewerEdits?Math.max(seq+delta,committedSeq+extraEdits):Math.max(seq,committedSeq);
+        if(force)multiTabNotified=false;
+        const curPending=readPending();
+        if(curPending&&curPending.tabId===tabId&&curPending.seq>targetSeq){
+          if(delta>0||curPending.seq<=committedSeq){
+            try{
+              localStorage.setItem(LF_PENDING_KEY,JSON.stringify({
+                seq:Math.max(curPending.seq+delta,committedSeq+1),
+                baseSeq:committedSeq,
+                tabId:curPending.tabId,
+                savedAt:curPending.savedAt,
+                data:curPending.data
+              }));
+            }catch(_){}
+          }
+        }else{
+          clearPendingIfStale(committedSeq);
+        }
         if(seq<=committedSeq&&unsavedWarning){
           unsavedWarning=false;
           lfRenderStorageUi();
         }
         return true;
       }catch(e){
+        if(e&&e.code==='LF_SEQ_CONFLICT'){
+          writeLocked=true;
+          unsavedWarning=true;
+          if(typeof gistAutoSaveTimer!=='undefined'&&gistAutoSaveTimer){clearInterval(gistAutoSaveTimer);gistAutoSaveTimer=null;}
+          lfRenderStorageUi();
+          console.error('[LoreForge] 다중 탭 저장 충돌 감지:',e);
+          if(!multiTabNotified&&typeof showNotice==='function'){
+            multiTabNotified=true;
+            showNotice('다른 탭에서 더 최신 변경이 저장됐어!\n데이터가 덮어씌워지지 않도록 이 탭의 자동 저장을 멈췄어.\n\n이 탭을 새로고침(F5)해서 최신 내용을 불러와 줘.',{danger:true,title:'⚠️ 다른 탭과 저장 충돌'});
+          }
+          return false;
+        }
         lastErr=e;
         console.warn('[LoreForge] IndexedDB 저장 재시도('+(i+1)+'/3):',e);
       }
@@ -4631,6 +4790,7 @@ const lfStore=(()=>{
   function scheduleSave(stateObj,opts){
     if(writeLocked)return Promise.resolve(false);
     const immediate=!!(opts&&opts.immediate);
+    const force=!!(opts&&opts.force);
     const errLabel=(opts&&opts.errLabel)||'저장 실패! 데이터가 디스크에 반영되지 않았어';
     if(mode!=='idb'){
       try{
@@ -4644,11 +4804,12 @@ const lfStore=(()=>{
     }
     seq+=1;
     const mySeq=seq;
+    const baseShift=forceSeqShift;
     if(debounceTimer){clearTimeout(debounceTimer);debounceTimer=null;}
     if(immediate){
       const snap=cloneState(stateObj);
       const savedAt=new Date().toISOString();
-      return enqueue(()=>writeStateWithRetry(snap,mySeq,savedAt,errLabel));
+      return enqueue(()=>writeStateWithRetry(snap,mySeq+(forceSeqShift-baseShift),savedAt,errLabel,{force}));
     }
     debounceTimer=setTimeout(()=>{
       debounceTimer=null;
@@ -5088,36 +5249,54 @@ const lfStore=(()=>{
   }
   async function loadFromIdb(){
     const rec=await readStateRecordWithRetry();
-    const idbSeq=rec&&Number.isFinite(Number(rec.seq))?Number(rec.seq):0;
+    let idbSeq=rec&&Number.isFinite(Number(rec.seq))?Number(rec.seq):0;
     const pending=readPending();
     let chosen=rec;
     let adoptedPending=false;
     if(pending){
-      if(pending.seq>idbSeq){
+      const sameTab=!!(rec&&typeof rec.tabId==='string'&&pending.tabId&&rec.tabId===pending.tabId);
+      const baseOk=sameTab||(pending.baseSeq===null)||(pending.baseSeq>=idbSeq);
+      if(pending.seq>idbSeq&&baseOk){
         let parsedPending=null;
         try{parsedPending=JSON.parse(pending.data);}catch(e){console.warn('[LoreForge] 비상 사본(pending) 파싱 실패:',e);}
         if(parsedPending&&typeof parsedPending==='object'){
           const canon=canonicalState(parsedPending);
           const savedAt=pending.savedAt||new Date().toISOString();
           try{
+            committedSeq=idbSeq;
             await writeStateRecord(canon,pending.seq,savedAt);
-            localStorage.removeItem(LF_PENDING_KEY);
+            removePendingIfSame(pending);
             chosen=Object.assign({},canon,{savedAt,seq:pending.seq});
             seq=pending.seq;committedSeq=pending.seq;
             adoptedPending=true;
             console.log('[LoreForge] ✅ 비상 사본(pending, seq '+pending.seq+')을 IndexedDB에 반영했어.');
           }catch(e){
-            // M5: 반영 쓰기가 실패해도 seq가 겹치지 않게 pending.seq로 이어받고 메모리 기준으로 채택
-            console.warn('[LoreForge] 비상 사본(pending) IDB 반영 실패 → 메모리 기준 채택 및 seq 유지:',e);
-            chosen=Object.assign({},canon,{savedAt,seq:pending.seq});
-            seq=Math.max(idbSeq,pending.seq);
-            committedSeq=idbSeq;
-            unsavedWarning=true;
-            adoptedPending=true;
+            if(e&&e.code==='LF_SEQ_CONFLICT'){
+              console.warn('[LoreForge] 비상 사본(pending) 반영 중 다른 탭과 충돌 → 최신 IDB 데이터 유지:',e);
+              removePendingIfSame(pending);
+              try{
+                const latest=await readStateRecordWithRetry();
+                if(latest){
+                  chosen=latest;
+                  idbSeq=Number.isFinite(Number(latest.seq))?Number(latest.seq):idbSeq;
+                }
+              }catch(_){}
+            }else{
+              // M5: 반영 쓰기가 실패해도 seq가 겹치지 않게 pending.seq로 이어받고 메모리 기준으로 채택
+              console.warn('[LoreForge] 비상 사본(pending) IDB 반영 실패 → 메모리 기준 채택 및 seq 유지:',e);
+              chosen=Object.assign({},canon,{savedAt,seq:pending.seq});
+              seq=Math.max(idbSeq,pending.seq);
+              committedSeq=idbSeq;
+              unsavedWarning=true;
+              adoptedPending=true;
+            }
           }
         }
       }else{
-        clearPendingIfStale(idbSeq);
+        if(!sameTab&&pending.baseSeq!==null&&pending.baseSeq<idbSeq){
+          console.warn('[LoreForge] 오래된 탭의 비상 사본(baseSeq '+pending.baseSeq+' < idbSeq '+idbSeq+')을 무시하고 최신 저장본을 유지했어.');
+        }
+        removePendingIfSame(pending);
       }
     }
     if(!adoptedPending){
@@ -5201,7 +5380,7 @@ const lfStore=(()=>{
     if(opts&&opts.bypassLock)writeLocked=false;
     try{
       if(debounceTimer){clearTimeout(debounceTimer);debounceTimer=null;}
-      const ok=await scheduleSave(stateObj,{immediate:true,errLabel:opts&&opts.errLabel});
+      const ok=await scheduleSave(stateObj,{immediate:true,force:true,errLabel:opts&&opts.errLabel});
       return ok;
     }finally{
       if(opts&&opts.bypassLock)writeLocked=prevLock;
@@ -5661,6 +5840,12 @@ function copyGistId(){
   });
 }
 async function gistUpload(){
+  if(lfStore.isWriteLocked()){
+    setGistStatus('저장소가 잠겨 있어(읽기 오류·복구 직후 등) 빈 데이터가 올라가지 않도록 Gist 업로드를 막았어. 먼저 \'불러오기\'로 복구하거나 새로고침해 줘.','err');
+    setSyncIndicator('err');
+    showToast('🔒 저장소 잠금 중에는 Gist 업로드를 할 수 없어');
+    return;
+  }
   const token=document.getElementById('gist-token-input').value.trim();
   const gistId=document.getElementById('gist-id-input').value.trim();
   if(!token){setGistStatus('토큰을 입력해줘!','err');return;}
@@ -5683,6 +5868,10 @@ async function readGistJsonFile(gistData, filename, opts){
 }
 
 async function pushSlot(token, gistId, deviceLabel){
+  if(lfStore.isWriteLocked()){
+    setGistStatus('저장소가 잠겨 있어 Gist 업로드를 중단했어.','err');setSyncIndicator('err');
+    return false;
+  }
   let slots=[];
   if(gistId){
     // 올리기 전에 기존 슬롯을 읽는다. 읽지 못했으면 올리지 않는다
@@ -5703,12 +5892,14 @@ async function pushSlot(token, gistId, deviceLabel){
           }else{
             let p=null,bad=false;
             try{p=JSON.parse(fc);}catch(_){bad=true;}
-            const validShape=!bad&&p&&typeof p==='object'&&!Array.isArray(p)&&(Array.isArray(p.slots)||(p.projects&&typeof p.projects==='object'&&!Array.isArray(p.projects)));
+            const hasSlotsProp=!bad&&p&&typeof p==='object'&&!Array.isArray(p)&&Object.prototype.hasOwnProperty.call(p,'slots');
+            const hasLegacyProjs=!bad&&p&&typeof p==='object'&&!Array.isArray(p)&&Object.prototype.hasOwnProperty.call(p,'projects');
+            const validShape=!bad&&p&&typeof p==='object'&&!Array.isArray(p)&&!(hasSlotsProp&&hasLegacyProjs)&&(hasSlotsProp?(Array.isArray(p.slots)&&p.slots.every(isValidSyncSlot)):isValidSyncSlot(p));
             if(!validShape){
               corrupt=true;
             }else{
-              slots=Array.isArray(p.slots)?p.slots:[];
-              if(!slots.length&&p.projects) slots=[{savedAt:p.savedAt||new Date().toISOString(),device:'이전버전',...stripLargeFields(p)}];
+              slots=hasSlotsProp?p.slots.slice():[];
+              if(!slots.length&&!hasSlotsProp&&isValidSyncSlot(p)) slots=[{savedAt:p.savedAt||new Date().toISOString(),device:'이전버전',...stripLargeFields(p)}];
             }
           }
         }
@@ -5727,12 +5918,20 @@ async function pushSlot(token, gistId, deviceLabel){
       if(!yes){setGistStatus('올리지 않았어. 기존 백업은 그대로야.','err');setSyncIndicator('err');return false;}
     }
   }
+  if(lfStore.isWriteLocked()){
+    setGistStatus('저장소가 잠겨 있어 Gist 업로드를 중단했어.','err');setSyncIndicator('err');
+    return false;
+  }
   const lightState=stripStateForSync();
   slots.unshift({savedAt:new Date().toISOString(),device:deviceLabel,...lightState});
   if(slots.length>5) slots=slots.slice(0,5);
   const payload={version:5,kind:'gist-light',savedAt:new Date().toISOString(),slots};
   const body={description:'LORE FORGE — Gist light backup (큰 이미지/메타 제외)',public:false,files:{'loreforge_data.json':{content:JSON.stringify(payload,null,2)}}};
   try{
+    if(lfStore.isWriteLocked()){
+      setGistStatus('저장소가 잠겨 있어 Gist 업로드를 중단했어.','err');setSyncIndicator('err');
+      return false;
+    }
     let url='https://api.github.com/gists',method='POST';
     if(gistId){url='https://api.github.com/gists/'+gistId;method='PATCH';}
     const res=await fetch(url,{method,headers:{'Authorization':'token '+token,'Content-Type':'application/json','Accept':'application/vnd.github.v3+json'},body:JSON.stringify(body)});
@@ -5761,10 +5960,12 @@ async function gistDownload(){
     const fileContent=(await readGistJsonFile(data,'loreforge_data.json'))||(await readGistJsonFile(data,'app_data.json'));
     if(!fileContent){setGistStatus('loreforge_data.json 파일을 못 찾았어.','err');setSyncIndicator('err');return;}
     const parsed=JSON.parse(fileContent);
-    // 슬롯 구조 or 구버전 호환
-    let slots=parsed.slots||[];
-    if(!slots.length&&parsed.projects) slots=[{savedAt:parsed.savedAt||'',device:'이전버전',projects:parsed.projects,currentProjectId:parsed.currentProjectId}];
-    if(!slots.length){setGistStatus('불러올 데이터가 없어.','err');return;}
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){setGistStatus('불러올 Gist 데이터 형식이 잘못됐어.','err');setSyncIndicator('err');return;}
+    // 슬롯 구조 or 구버전 호환 (손상·null 슬롯은 제외해 정상 슬롯을 살린다)
+    let rawSlots=Array.isArray(parsed.slots)?parsed.slots:[];
+    let slots=rawSlots.filter(isValidSyncSlot);
+    if(isValidSyncSlot(parsed)) slots.push({savedAt:parsed.savedAt||'',device:'이전버전',projects:parsed.projects,currentProjectId:parsed.currentProjectId});
+    if(!slots.length){setGistStatus('불러올 유효한 슬롯 데이터가 없어.','err');setSyncIndicator('err');return;}
     gistStoreConnection(token,gistId);gistUpdateAutoSaveHint();
     setGistStatus('','');
     showSlotPicker(slots, token, gistId);
@@ -5772,6 +5973,8 @@ async function gistDownload(){
 }
 
 function showSlotPicker(slots, token, gistId){
+  const validSlots=(Array.isArray(slots)?slots:[]).filter(isValidSyncSlot);
+  if(!validSlots.length){setGistStatus('불러올 유효한 슬롯 데이터가 없어.','err');setSyncIndicator('err');return;}
   const existing=document.getElementById('slot-picker-overlay');
   if(existing)existing.remove();
   const overlay=document.createElement('div');
@@ -5781,12 +5984,12 @@ function showSlotPicker(slots, token, gistId){
   box.className='lf-win';
   box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:360px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;';
   box.innerHTML='<div style="font-family:Bebas Neue,sans-serif;font-size:18px;letter-spacing:3px;color:var(--accent);">버전 선택</div><div style="font-size:11px;color:var(--muted);">불러올 버전을 선택해봐. 현재 데이터는 덮어씌워져!</div>';
-  slots.forEach((slot,i)=>{
+  validSlots.forEach((slot,i)=>{
     const t=slot.savedAt?new Date(slot.savedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'알 수 없음';
     const projCount=slot.projects?Object.keys(slot.projects).length:0;
     const btn=document.createElement('button');
     btn.style.cssText='padding:11px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;text-align:left;font-family:Noto Sans KR,sans-serif;font-size:12px;transition:all 0.15s;display:flex;justify-content:space-between;align-items:center;';
-    btn.innerHTML=`<div><div style="font-weight:700;color:var(--accent);margin-bottom:3px;">${i===0?'🟢 최신':'📁 슬롯 '+(i+1)}</div><div style="color:var(--muted);font-size:10px;">${t} · ${slot.device||'알 수 없음'} · 프로젝트 ${projCount}개</div></div><span style="color:var(--muted);font-size:16px;">›</span>`;
+    btn.innerHTML=`<div><div style="font-weight:700;color:var(--accent);margin-bottom:3px;">${i===0?'🟢 최신':'📁 슬롯 '+(i+1)}</div><div style="color:var(--muted);font-size:10px;">${esc(t)} · ${esc(slot.device||'알 수 없음')} · 프로젝트 ${projCount}개</div></div><span style="color:var(--muted);font-size:16px;">›</span>`;
     btn.onmouseover=()=>btn.style.borderColor='var(--accent)';
     btn.onmouseout=()=>btn.style.borderColor='var(--border)';
     btn.onclick=async()=>{
@@ -5795,7 +5998,15 @@ function showSlotPicker(slots, token, gistId){
       const ok=await showConfirm(`Gist 슬롯 #${i+1}을 불러올까?\n현재 로컬 데이터는 덮어씌워져.`,{danger:true,title:'⚠️ Gist 슬롯 불러오기'});
       if(!ok){overlay.style.display='flex';return;}
       safetyBackup('Gist 불러오기 직전');
-      const saved=await applyStateFromSync(slot);
+      let saved=false;
+      try{
+        saved=await applyStateFromSync(slot);
+      }catch(e){
+        setGistStatus(String((e&&e.message)||e),'err');setSyncIndicator('err');
+        showNotice(String((e&&e.message)||e),{danger:true,title:'⚠️ Gist 슬롯 불러오기 실패'});
+        overlay.style.display='flex';
+        return;
+      }
       overlay.remove();
       localStorage.setItem('loreforge_gist_token',token);
       localStorage.setItem('loreforge_gist_id',gistId);
@@ -5890,16 +6101,35 @@ function handleImport(e){
       if(isAllExport){
         await importAllProjects(data);
       } else {
-        // 기존 단일 프로젝트 import (그대로 유지)
-        const proj=data.project||data;if(!proj.id)proj.id='proj_'+Date.now();if(!proj.name)proj.name='불러온 프로젝트';
-        if(!Array.isArray(proj.characters))proj.characters=[];if(!Array.isArray(proj.lorebook))proj.lorebook=[];if(!proj.globalTagData||typeof proj.globalTagData!=='object'||Array.isArray(proj.globalTagData))proj.globalTagData={};
+        // 기존 단일 프로젝트 import (정규화 후 반영, 실패 시 롤백)
+        const proj=data.project||data;
+        if(!proj||typeof proj!=='object'||Array.isArray(proj))throw new Error('프로젝트 형식이 잘못됐어.');
+        if(!proj.id)proj.id='proj_'+Date.now();if(!proj.name)proj.name='불러온 프로젝트';
+        normalizeProjectData(proj);
         if(projects[proj.id]){if(!(await showConfirm(`"${proj.name}" 프로젝트가 이미 있어. 덮어쓸까?`,{danger:true,title:'⚠️ 프로젝트 덮어쓰기'})))return;}
         safetyBackup('JSON 가져오기: '+proj.name);
-        projects[proj.id]=proj;currentProjectId=proj.id;
-        await mergeIncomingCustomChips(data.customChips,[proj]);
-        renderProjectDropdown();loadProjectUI();
-        saveCurrentProjectFromUI();normalizeAllData();
-        if(await lfCommitUserLoad('저장 실패'))showToast('✅ 프로젝트 불러옴!');
+        const prevProjects=cloneJsonSafe(projects);
+        const prevPid=currentProjectId;
+        const prevCustomChips=cloneJsonSafe(customChips);
+        const rollbackSingle=()=>{
+          projects=prevProjects;
+          currentProjectId=prevPid;
+          customChips=prevCustomChips;
+          try{saveCustomChips();}catch(_){}
+          try{renderProjectDropdown();loadProjectUI();}catch(_){}
+        };
+        try{
+          projects[proj.id]=proj;currentProjectId=proj.id;
+          await mergeIncomingCustomChips(data.customChips,[proj]);
+          renderProjectDropdown();loadProjectUI();
+          saveCurrentProjectFromUI();normalizeAllData();
+          const saved=await lfCommitUserLoad('저장 실패');
+          if(!saved){rollbackSingle();return;}
+          showToast('✅ 프로젝트 불러옴!');
+        }catch(applyErr){
+          rollbackSingle();
+          throw applyErr;
+        }
       }
     }catch(err){console.error('[LoreForge] Import 오류:',err);showToast('JSON 파일이 잘못됐어.');}
   };
@@ -5907,8 +6137,8 @@ function handleImport(e){
 }
 
 async function importAllProjects(data){
-  if(!data.projects||typeof data.projects!=='object'){showToast('전체 내보내기 파일 형식이 잘못됐어.');return;}
-  const incomingIds=Object.keys(data.projects);
+  if(!data.projects||typeof data.projects!=='object'||Array.isArray(data.projects)){showToast('전체 내보내기 파일 형식이 잘못됐어.');return;}
+  const incomingIds=Object.keys(data.projects).filter(id=>{const p=data.projects[id];return p&&typeof p==='object'&&!Array.isArray(p);});
   if(incomingIds.length===0){showToast('가져올 프로젝트가 없어.');return;}
   const conflicts=incomingIds.filter(id=>projects[id]);
   const newOnes=incomingIds.filter(id=>!projects[id]);
@@ -5924,24 +6154,45 @@ async function importAllProjects(data){
 
   safetyBackup(`전체 가져오기 (신규 ${newOnes.length}, 덮어쓰기 ${overwriteIds.length})`);
 
-  // 적용
-  newOnes.forEach(id=>{projects[id]=data.projects[id];});
-  overwriteIds.forEach(id=>{projects[id]=data.projects[id];});
+  const prevProjects=cloneJsonSafe(projects);
+  const prevPid=currentProjectId;
+  const prevCustomChips=cloneJsonSafe(customChips);
+  const rollbackAll=()=>{
+    projects=prevProjects;
+    currentProjectId=prevPid;
+    customChips=prevCustomChips;
+    try{saveCustomChips();}catch(_){}
+    try{renderProjectDropdown();loadProjectUI();}catch(_){}
+  };
+  try{
+    // 적용 전 각 프로젝트 정규화
+    const targetIds=[...newOnes,...overwriteIds];
+    targetIds.forEach(id=>{
+      const p=cloneJsonSafe(data.projects[id]);
+      if(!p.id)p.id=id;
+      normalizeProjectData(p);
+      projects[id]=p;
+    });
 
-  // customChips 선택 병합 (적용칩 보호 + 신규 순수후보만 선택)
-  const importedProjs=[...newOnes,...overwriteIds].map(id=>data.projects[id]);
-  await mergeIncomingCustomChips(data.customChips,importedProjs);
+    // customChips 선택 병합 (적용칩 보호 + 신규 순수후보만 선택)
+    const importedProjs=targetIds.map(id=>projects[id]);
+    await mergeIncomingCustomChips(data.customChips,importedProjs);
 
-  // currentProjectId 결정
-  if(data.currentProjectId&&projects[data.currentProjectId]){
-    currentProjectId=data.currentProjectId;
-  } else if(!projects[currentProjectId]){
-    currentProjectId=Object.keys(projects)[0];
+    // currentProjectId 결정
+    if(data.currentProjectId&&projects[data.currentProjectId]){
+      currentProjectId=data.currentProjectId;
+    } else if(!projects[currentProjectId]){
+      currentProjectId=Object.keys(projects)[0];
+    }
+
+    normalizeAllData(); // 단일 가져오기(saveAll 경유)와 동일하게 중복 칩·불량 keywords 정리
+    renderProjectDropdown();loadProjectUI();
+    const saved=await lfCommitUserLoad('저장 실패');
+    if(!saved){rollbackAll();return;}
+  }catch(applyErr){
+    rollbackAll();
+    throw applyErr;
   }
-
-  normalizeAllData(); // 단일 가져오기(saveAll 경유)와 동일하게 중복 칩·불량 keywords 정리
-  renderProjectDropdown();loadProjectUI();
-  if(!(await lfCommitUserLoad('저장 실패')))return;
 
   const appliedCount=newOnes.length+overwriteIds.length;
   const skippedCount=conflicts.length-overwriteIds.length;
@@ -6315,7 +6566,7 @@ function renderMobCharBar(){
     proj.characters.forEach(char=>{
       const opt = document.createElement('option');
       opt.value = char.id;
-      opt.textContent = char.data.name || '이름 없음';
+      opt.textContent = (char.data && char.data.name) || '이름 없음';
       opt.selected = char.id === proj.currentCharId;
       sel.appendChild(opt);
     });
@@ -6439,6 +6690,7 @@ async function driveApi(path, options={}){
 
 async function driveUploadApi(path, options={}){
   const token=await driveEnsureToken();
+  if(lfStore.isWriteLocked())throw new Error('저장소가 잠겨 있어 Drive 업로드를 중단했어.');
   const res=await fetch('https://www.googleapis.com/upload/drive/v3'+path,{
     ...options,
     headers:{'Authorization':'Bearer '+token,...(options.headers||{})}
@@ -6458,12 +6710,22 @@ async function driveFindFile(){
   return (data.files&&data.files[0])||null;
 }
 
+function isValidSyncSlot(s){
+  if(!s||typeof s!=='object'||Array.isArray(s))return false;
+  if(!s.projects||typeof s.projects!=='object'||Array.isArray(s.projects))return false;
+  const keys=Object.keys(s.projects);
+  return keys.length>0&&keys.some(k=>isValidProjectShape(s.projects[k]));
+}
+
 async function driveReadPayload(){
   const file=await driveFindFile();
-  if(!file)return {file:null,payload:{version:1,kind:'drive-full',slots:[]}};
+  if(!file)return {file:null,payload:{version:1,kind:'drive-full',slots:[]},corrupt:false};
   const res=await driveApi(`/files/${file.id}?alt=media`,{headers:{'Accept':'application/json'}});
-  const payload=await res.json();
-  return {file,payload};
+  const text=await res.text();
+  let payload=null,corrupt=false;
+  try{payload=JSON.parse(text);}catch(_){corrupt=true;}
+  const validShape=!corrupt&&payload&&typeof payload==='object'&&!Array.isArray(payload)&&!Object.prototype.hasOwnProperty.call(payload,'projects')&&Array.isArray(payload.slots)&&payload.slots.every(isValidSyncSlot);
+  return {file,payload:validShape?payload:null,corrupt:!validShape};
 }
 
 async function driveWritePayload(fileId, payload){
@@ -6496,8 +6758,16 @@ async function driveUploadSlot(){
       return;
     }
     setDriveStatus('Drive 슬롯 저장 중...','loading');
-    const {file,payload}=await driveReadPayload();
-    let slots=Array.isArray(payload.slots)?payload.slots:[];
+    const {file,payload,corrupt}=await driveReadPayload();
+    if(file&&corrupt){
+      const yes=await showConfirm('Drive에 있는 기존 백업을 읽을 수 없어 (내용이 깨져 있거나 형식이 달라).\n지금 내용으로 덮어쓸까? 이전 슬롯은 사라져.',{danger:true,title:'⚠️ 기존 Drive 백업 덮어쓰기'});
+      if(!yes){
+        setDriveStatus('올리지 않았어. 기존 Drive 백업은 그대로야.','err');
+        setDriveIndicator('err');
+        return;
+      }
+    }
+    let slots=(payload&&Array.isArray(payload.slots))?payload.slots:[];
     const fullState=getStateForDrive();
     // 자료함(IndexedDB)을 함께 싣는다. 저장소를 못 쓰는 상태면 materials 칸을 아예 넣지 않아, 그 슬롯을 불러와도 자료함은 건드리지 않음
     let mats=null;
@@ -6507,6 +6777,11 @@ async function driveUploadSlot(){
     }
     slots.unshift({savedAt:new Date().toISOString(),device:'수동',...fullState,...(mats?{materials:mats}:{})});
     if(slots.length>5)slots=slots.slice(0,5);
+    if(lfStore.isWriteLocked()){
+      setDriveStatus('저장소가 잠겨 있어 Drive 저장을 중단했어.','err');
+      setDriveIndicator('err');
+      return;
+    }
     const nextPayload={version:2,kind:'drive-full',savedAt:new Date().toISOString(),slots};
     await driveWritePayload(file&&file.id,nextPayload);
     setDriveStatus('Drive 저장 완료! appDataFolder의 app_drive.json 슬롯에 넣었어.'+(mats?' (자료함 '+mats.length+'개 포함)':' (자료함은 저장소를 열 수 없어 빠졌어)'),'ok');
@@ -6522,8 +6797,9 @@ async function driveUploadSlot(){
 async function driveDownloadSlots(){
   try{
     setDriveStatus('Drive 슬롯 읽는 중...','loading');
-    const {payload}=await driveReadPayload();
-    const slots=Array.isArray(payload.slots)?payload.slots:[];
+    const {file,payload,corrupt}=await driveReadPayload();
+    if(file&&corrupt){setDriveStatus('Drive 백업 파일이 손상되어 읽을 수 없어.','err');setDriveIndicator('err');return;}
+    const slots=(payload&&Array.isArray(payload.slots))?payload.slots:[];
     if(!slots.length){setDriveStatus('Drive에 저장된 슬롯이 없어.','err');return;}
     setDriveStatus('','');
     showDriveSlotPicker(slots);
@@ -6544,28 +6820,45 @@ function showDriveSlotPicker(slots){
   box.className='lf-win';
   box.style.cssText='background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;width:380px;max-width:calc(100vw - 32px);max-height:calc(100vh - 60px);max-height:calc(100dvh - 24px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;';
   box.innerHTML='<div style="font-family:Bebas Neue,sans-serif;font-size:18px;letter-spacing:3px;color:var(--accent);">DRIVE 슬롯 선택</div><div style="font-size:11px;color:var(--muted);">Drive는 큰 데이터까지 포함한 전체 슬롯이야. 불러오면 현재 데이터는 덮어씌워져.</div>';
-  slots.forEach((slot,i)=>{
+  (Array.isArray(slots)?slots:[]).forEach((slot,i)=>{
+    if(!slot||typeof slot!=='object'||Array.isArray(slot))return;
     const t=slot.savedAt?new Date(slot.savedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'알 수 없음';
     const projCount=slot.projects?Object.keys(slot.projects).length:0;
     const btn=document.createElement('button');
     btn.style.cssText='padding:11px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;text-align:left;font-family:Noto Sans KR,sans-serif;font-size:12px;transition:all 0.15s;display:flex;justify-content:space-between;align-items:center;';
-    const matInfo=Array.isArray(slot.materials)?' · 자료함 '+slot.materials.length+'개':'';
-    btn.innerHTML=`<div><div style="font-weight:700;color:var(--accent);margin-bottom:3px;">${i===0?'🟣 최신':'📁 슬롯 '+(i+1)}</div><div style="color:var(--muted);font-size:10px;">${t} · ${slot.device||'알 수 없음'} · 프로젝트 ${projCount}개${matInfo}</div></div><span style="color:var(--muted);font-size:16px;">›</span>`;
+    const hasMatsProp=Object.prototype.hasOwnProperty.call(slot,'materials')&&slot.materials!==undefined;
+    const hasValidMatsArray=Array.isArray(slot.materials);
+    const matInfo=hasValidMatsArray?' · 자료함 '+slot.materials.length+'개':(hasMatsProp?' · 자료함 형식 오류':'');
+    btn.innerHTML=`<div><div style="font-weight:700;color:var(--accent);margin-bottom:3px;">${i===0?'🟣 최신':'📁 슬롯 '+(i+1)}</div><div style="color:var(--muted);font-size:10px;">${esc(t)} · ${esc(slot.device||'알 수 없음')} · 프로젝트 ${projCount}개${matInfo}</div></div><span style="color:var(--muted);font-size:16px;">›</span>`;
     btn.onmouseover=()=>btn.style.borderColor='var(--accent)';
     btn.onmouseout=()=>btn.style.borderColor='var(--border)';
     btn.onclick=async()=>{
       overlay.style.display='none';
-      const hasMats=Array.isArray(slot.materials);
-      const matLine=hasMats?`\n참고 자료함도 이 슬롯 것(${slot.materials.length}개)으로 바뀌어. 지금 자료함은 안전 백업에 들어가지 않아서 되돌릴 수 없어.`:'\n이 슬롯에는 자료함이 없어서 지금 자료함은 그대로 둬.';
+      const matLine=hasValidMatsArray
+        ? `\n참고 자료함도 이 슬롯 것(${slot.materials.length}개)으로 바뀌어. 지금 자료함은 안전 백업에 들어가지 않아서 되돌릴 수 없어.`
+        : (hasMatsProp
+            ? '\n이 슬롯의 자료함 형식이 올바르지 않아. 프로젝트만 불러오고 지금 자료함은 그대로 둘 거야.'
+            : '\n이 슬롯에는 자료함이 없어서 지금 자료함은 그대로 둬.');
       const ok=await showConfirm(`Drive 슬롯 #${i+1}을 불러올까?\n현재 로컬 데이터는 덮어씌워져.${matLine}`,{danger:true,title:'⚠️ Drive 슬롯 불러오기'});
       if(!ok){overlay.style.display='flex';return;}
       safetyBackup('Drive 불러오기 직전');
-      const saved=await applyStateFromSync(slot);
-      if(saved&&hasMats)await aiMatReplaceFromSlot(slot.materials);
+      let saved=false;
+      try{
+        saved=await applyStateFromSync(slot);
+      }catch(e){
+        setDriveIndicator('err');
+        showNotice(String((e&&e.message)||e),{danger:true,title:'⚠️ Drive 슬롯 불러오기 실패'});
+        overlay.style.display='flex';
+        return;
+      }
+      const matOk=(saved&&hasMatsProp)?await aiMatReplaceFromSlot(slot.materials):true;
       overlay.remove();closeDriveModal();
-      if(saved){
+      if(saved&&matOk){
         setDriveIndicator('ok');
         showToast('✅ Drive 데이터 불러옴!');
+      }else if(saved&&!matOk){
+        setDriveIndicator('err');
+        showToast('⚠️ 프로젝트는 불러왔지만 자료함 복원에 실패했어');
       }else{
         setDriveIndicator('err');
       }
@@ -6607,6 +6900,7 @@ let gistAutoSaveTimer = null;
 const GIST_AUTO_INTERVAL = 10 * 60 * 1000; // 10분
 
 async function gistAutoSave(){
+  if(lfStore.isWriteLocked()) return;
   const token = localStorage.getItem('loreforge_gist_token');
   const gistId = localStorage.getItem('loreforge_gist_id');
   if(!token || !gistId) return;
@@ -7183,7 +7477,7 @@ function aiUpdateStatusIndicator(){
   aiSyncWebSearchToggle();
 }
 function aiIsLocalBaseUrl(url){
-  try{const h=new URL(String(url||'').trim()).hostname.toLowerCase();return h==='localhost'||h==='127.0.0.1'||h==='[::1]';}
+  try{const h=new URL(String(url||'').trim()).hostname.toLowerCase();return h==='localhost'||h==='127.0.0.1'||h==='::1'||h==='[::1]';}
   catch(e){return false;}
 }
 function aiCanUseElectronProxy(targetUrl){
@@ -7192,7 +7486,7 @@ function aiCanUseElectronProxy(targetUrl){
     const u=new URL(targetUrl);
     const h=u.hostname.toLowerCase();
     if(u.protocol==='https:'&&LF_AI_LOCAL_PROXY_HOSTS.has(h))return true;
-    if((u.protocol==='http:'||u.protocol==='https:')&&(h==='127.0.0.1'||h==='localhost'))return true;
+    if((u.protocol==='http:'||u.protocol==='https:')&&(h==='127.0.0.1'||h==='localhost'||h==='::1'||h==='[::1]'))return true;
   }catch(e){}
   return false;
 }
@@ -8042,14 +8336,15 @@ function aiCollectEditableFields(scopes, charIdOverride){
 
   if(scopes.lorebook){
     (proj.lorebook||[]).forEach((it,i)=>{
-      add('lorebook.'+i,'📚 로어북',(it.title||'제목 없음')+(it.keywords&&it.keywords.length?' ['+it.keywords.join(', ')+']':''),it.content||'','lorebook');
+      if(!it.id)it.id='lb_'+Date.now()+'_'+i+'_'+Math.random().toString(36).slice(2,6);
+      fields.push({id:'lorebook.'+i,group:'📚 로어북',label:(it.title||'제목 없음')+(it.keywords&&it.keywords.length?' ['+it.keywords.join(', ')+']':''),value:String(it.content??''),kind:'lorebook',loreId:it.id});
     });
   }
 
   return {fields,otherCharsSummary};
 }
 
-function aiReadFieldValue(fieldId, charId){
+function aiReadFieldValue(fieldId, charId, loreId){
   const proj=getProject();if(!proj)return null;
   const ch=charId?(proj.characters||[]).find(c=>c.id===charId):getCurrentChar();
   const gd=proj.globalTagData||{};
@@ -8105,13 +8400,18 @@ function aiReadFieldValue(fieldId, charId){
     if(fieldId==='rules.extra')return String(r.extra||'');
   }
   if(fieldId.startsWith('lorebook.')){
+    const lb=proj.lorebook||[];
+    if(loreId){
+      const it=lb.find(x=>x&&x.id===loreId);
+      return it?String(it.content||''):null;
+    }
     const i=parseInt(fieldId.slice('lorebook.'.length),10);
-    return (proj.lorebook&&proj.lorebook[i])?String(proj.lorebook[i].content||''):null;
+    return lb[i]?String(lb[i].content||''):null;
   }
   return null;
 }
 
-function aiWriteFieldValue(fieldId, newValue, charId){
+function aiWriteFieldValue(fieldId, newValue, charId, loreId){
   const proj=getProject();if(!proj)return false;
   const val=String(newValue??'');
   const ch=charId?(proj.characters||[]).find(c=>c.id===charId):getCurrentChar();
@@ -8189,9 +8489,15 @@ function aiWriteFieldValue(fieldId, newValue, charId){
     if(fieldId==='rules.extra'){proj.rules.extra=val;return true;}
   }
   if(fieldId.startsWith('lorebook.')){
+    const lb=proj.lorebook||[];
+    if(loreId){
+      const it=lb.find(x=>x&&x.id===loreId);
+      if(!it)return false;
+      it.content=val;return true;
+    }
     const i=parseInt(fieldId.slice('lorebook.'.length),10);
-    if(!proj.lorebook||!proj.lorebook[i])return false;
-    proj.lorebook[i].content=val;return true;
+    if(!lb[i])return false;
+    lb[i].content=val;return true;
   }
   return false;
 }
@@ -8506,6 +8812,7 @@ function aiBuildPatchCard(cur,fieldMap,charId,patchCardByField){
     type:'edit',
     fieldId:cur.fieldId,
     charId:cur.fieldId.startsWith('char.')?charId:null,
+    loreId:meta.loreId||null,
     group:meta.group,
     label:meta.label+' (부분 수정 '+pairs.length+'곳)',
     before:meta.value,
@@ -8573,6 +8880,7 @@ function aiParseResponse(text, nonce, fieldMap, charId){
                 type:'edit',
                 fieldId:cur.fieldId,
                 charId:cur.fieldId.startsWith('char.')?charId:null,
+                loreId:meta.loreId||null,
                 group:meta.group,
                 label:meta.label,
                 before,
@@ -8730,6 +9038,7 @@ const AI_ATTACH_MAX_IMAGES=4;
 const AI_ATTACH_MAX_TEXT_BYTES=1024*1024;
 const AI_ATTACH_IMG_MAX_SIDE=1568;
 let aiAttachments=[];
+let aiLastProjectId=null;
 function aiFmtBytes(n){n=Number(n)||0;return n>=1048576?(n/1048576).toFixed(1)+'MB':n>=1024?Math.round(n/1024)+'KB':n+'B';}
 function aiPickAttachment(){
   if(aiRunning)return;
@@ -8771,26 +9080,31 @@ async function aiHandleAttachFiles(fileList){
   if(aiRunning)return;
   const files=Array.from(fileList||[]);
   if(!files.length)return;
+  const startPid=currentProjectId;
   for(const f of files){
+    if(currentProjectId!==startPid)return;
     const isImg=String(f.type||'').startsWith('image/')||(!f.type&&/\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(String(f.name||'')));
     if(isImg){
       if(aiAttachments.filter(a=>a.kind==='image').length>=AI_ATTACH_MAX_IMAGES){showToast(`이미지는 한 번에 ${AI_ATTACH_MAX_IMAGES}장까지 첨부할 수 있어.`);continue;}
       try{
         const r=await aiShrinkImage(f);
+        if(currentProjectId!==startPid)return;
         const b64=r.dataUrl.slice(r.dataUrl.indexOf(',')+1);
         aiAttachments.push({id:'att_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),kind:'image',name:f.name||'이미지',mime:'image/jpeg',dataUrl:r.dataUrl,b64,size:Math.round(b64.length*0.75),w:r.width,h:r.height});
-      }catch(e){showToast('⚠️ 이 사진은 읽을 수 없어요'+(f.name?': '+f.name:''));}
+      }catch(e){if(currentProjectId!==startPid)return;showToast('⚠️ 이 사진은 읽을 수 없어요'+(f.name?': '+f.name:''));}
       continue;
     }
     if(!aiIsTextFile(f)){showToast('⚠️ 첨부할 수 없는 파일 형식이야: '+(f.name||''));continue;}
     if(f.size>AI_ATTACH_MAX_TEXT_BYTES){showToast(`⚠️ 글 파일은 하나에 1MB까지야 (${f.name} · ${aiFmtBytes(f.size)})`);continue;}
     let text='';
-    try{text=await aiReadFileText(f);}catch(e){showToast('⚠️ 파일을 읽지 못했어: '+(f.name||''));continue;}
+    try{text=await aiReadFileText(f);}catch(e){if(currentProjectId!==startPid)return;showToast('⚠️ 파일을 읽지 못했어: '+(f.name||''));continue;}
+    if(currentProjectId!==startPid)return;
     // LORE FORGE 캐릭터 JSON이면 캐릭터 가져오기를 먼저 제안
     if(/\.json$/i.test(f.name||'')||String(f.type||'')==='application/json'){
       let data=null;try{data=JSON.parse(text);}catch(e){data=null;}
       if(data&&typeof data==='object'&&(data.type===CHAR_IO_TYPE||data.type===CHAR_IO_TYPE_ALL)){
         const go=await showConfirm(`'${f.name}'은 LORE FORGE 캐릭터 파일이야.\n캐릭터 가져오기로 지금 프로젝트에 추가할까?\n(취소하면 AI에게 보낼 첨부 자료로 넣어 둘게)`,{title:'🎭 캐릭터 파일'});
+        if(currentProjectId!==startPid)return;
         if(go){
           try{const n=importCharacters(data);showToast('✅ 캐릭터 '+n+'명을 추가했어!');}
           catch(e2){showNotice('캐릭터를 가져오지 못했어.\n('+String(e2.message||e2)+')',{danger:true,title:'⚠️ 가져오기 실패'});}
@@ -8798,8 +9112,10 @@ async function aiHandleAttachFiles(fileList){
         }
       }
     }
+    if(currentProjectId!==startPid)return;
     aiAttachments.push({id:'att_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),kind:'text',name:f.name||'첨부.txt',text,size:f.size});
   }
+  if(currentProjectId!==startPid)return;
   aiRenderAttachRow();
 }
 function aiRemoveAttachment(id){
@@ -9172,14 +9488,23 @@ async function aiMatReplaceFromSlot(list){
     showNotice('프로젝트는 불러왔지만, 저장소(IndexedDB)를 열 수 없어서 슬롯의 자료함은 넣지 못했어.',{danger:true,title:'⚠️ 자료함 불러오기 실패'});
     return false;
   }
+  if(!Array.isArray(list)){
+    showNotice('프로젝트는 불러왔지만 슬롯의 자료함 형식이 잘못되어 지금 자료함은 그대로 뒀어.',{danger:true,title:'⚠️ 자료함 불러오기 실패'});
+    return false;
+  }
   const clean=aiMatSanitizeList(list);
-  try{await lfStore.replaceMaterials(clean);}
+  const valid=clean.filter(m=>projects&&Object.prototype.hasOwnProperty.call(projects,m.projectId));
+  if(list.length>0&&valid.length===0){
+    showNotice('프로젝트는 불러왔지만 슬롯의 자료함에 유효한 프로젝트 소속 항목이 없어 지금 자료함은 그대로 뒀어.',{danger:true,title:'⚠️ 자료함 불러오기 실패'});
+    return false;
+  }
+  try{await lfStore.replaceMaterials(valid);}
   catch(e){
     console.error('[LoreForge] 자료함 바꿔 넣기 실패:',e);
     showNotice('프로젝트는 불러왔지만 자료함은 바꾸지 못했어. 지금 자료함은 그대로야.\n('+String((e&&e.message)||e)+')',{danger:true,title:'⚠️ 자료함 불러오기 실패'});
     return false;
   }
-  aiMaterials=clean;
+  aiMaterials=valid;
   aiMatSelected=new Set();
   aiMatAfterChange();
   return true;
@@ -9410,20 +9735,34 @@ function aiApplyTurn(turnId){
   if(!proj)return;
   targets.forEach(c=>{
     if(c.type==='edit'){
-      const cur=aiReadFieldValue(c.fieldId,c.charId);
+      let loreId=c.loreId||null;
+      if(c.fieldId.startsWith('lorebook.')&&!loreId){
+        const idx=parseInt(c.fieldId.slice('lorebook.'.length),10);
+        const it=(proj.lorebook||[])[idx];
+        if(it){
+          if(!it.id)it.id='lb_'+Date.now()+'_'+idx+'_'+Math.random().toString(36).slice(2,6);
+          loreId=it.id;
+          c.loreId=loreId;
+        }
+      }
+      const cur=aiReadFieldValue(c.fieldId,c.charId,loreId);
       if(cur===null)return;
       // 제안을 받은 뒤 그 칸이 바뀌었으면(직접 수정·항목 삭제로 순서 밀림 등) 덮어쓰지 않는다
       if(cur!==c.before){c.status='skipped';c.checked=false;skipped++;return;}
       c.appliedBefore=cur;
-      if(aiWriteFieldValue(c.fieldId,c.after,c.charId)){
+      c.appliedLoreTargetId=loreId;
+      if(aiWriteFieldValue(c.fieldId,c.after,c.charId,loreId)){
+        c.appliedAfter=aiReadFieldValue(c.fieldId,c.charId,loreId);
         c.status='applied';
         applied++;
       }
     }else if(c.type==='add_lorebook'){
       proj.lorebook=proj.lorebook||[];
       const newId='lb_ai_'+Date.now()+'_'+Math.random().toString(36).slice(2,5);
-      proj.lorebook.push({id:newId,title:c.title||'새 로어북',keywords:c.keywords||[],content:c.after});
+      const newItem={id:newId,title:c.title||'새 로어북',keywords:Array.isArray(c.keywords)?c.keywords.slice():[],content:c.after};
+      proj.lorebook.push(newItem);
       c.appliedLoreId=newId;
+      c.appliedLoreSnapshot={title:newItem.title,keywords:newItem.keywords.slice(),content:newItem.content};
       c.status='applied';
       applied++;
     }
@@ -9451,15 +9790,27 @@ function aiUndoTurn(turnId){
   safetyBackup('AI 적용 취소');
   const proj=getProject();
   if(!proj)return;
-  let undone=0;
+  let undone=0,skipped=0;
   [...appliedCards].reverse().forEach(c=>{
     if(c.type==='edit'&&c.appliedBefore!==undefined){
-      if(aiWriteFieldValue(c.fieldId,c.appliedBefore,c.charId)){
+      const loreId=c.appliedLoreTargetId||c.loreId||null;
+      const cur=aiReadFieldValue(c.fieldId,c.charId,loreId);
+      const expected=(c.appliedAfter!==undefined)?c.appliedAfter:c.after;
+      if(cur===null||cur!==expected){skipped++;return;}
+      if(aiWriteFieldValue(c.fieldId,c.appliedBefore,c.charId,loreId)){
         c.status='undone';
         undone++;
       }
     }else if(c.type==='add_lorebook'&&c.appliedLoreId){
-      proj.lorebook=(proj.lorebook||[]).filter(it=>it.id!==c.appliedLoreId);
+      const lb=proj.lorebook||[];
+      const target=lb.find(it=>it&&it.id===c.appliedLoreId);
+      if(!target){skipped++;return;}
+      const snap=c.appliedLoreSnapshot||{title:c.title||'새 로어북',keywords:c.keywords||[],content:c.after};
+      const sameTitle=String(target.title||'')===String(snap.title||'');
+      const sameContent=String(target.content||'')===String(snap.content||'');
+      const sameKw=JSON.stringify(target.keywords||[])===JSON.stringify(snap.keywords||[]);
+      if(!sameTitle||!sameContent||!sameKw){skipped++;return;}
+      proj.lorebook=lb.filter(it=>it.id!==c.appliedLoreId);
       c.status='undone';
       undone++;
     }
@@ -9471,7 +9822,9 @@ function aiUndoTurn(turnId){
     updatePreviewBar();
     updatePreview();
     saveAll();
-    showToast(`↩️ ${undone}개 항목을 적용 전으로 되돌렸어!`);
+    showToast(`↩️ ${undone}개 항목을 적용 전으로 되돌렸어!`+(skipped?` · ${skipped}개는 이후 수정되어 보호함`:''));
+  }else if(skipped){
+    showToast(`⚠️ 적용 후 직접 수정된 항목이라 되돌리지 않았어 (${skipped}개)`);
   }
   aiRenderChatLog(false);
 }
@@ -9765,32 +10118,68 @@ function aiRenderSourcesHtml(t){
   return `<details class="ai-sources"><summary>🔗 참고 출처 (${src.length})</summary><div class="ai-src-list">${items||'<div class="ai-src-host">출처 링크 없음</div>'}</div>${frame}${note}</details>`;
 }
 
-// 프로젝트 전환 시 AI 대화창도 현재 프로젝트 기준으로 갱신
+// 프로젝트 전환 시 AI 대화창·첨부자료도 현재 프로젝트 기준으로 갱신
 const _origLoadProjectUI_forAi = loadProjectUI;
 loadProjectUI = function(){
+  const prevPid=aiLastProjectId;
+  aiLastProjectId=currentProjectId;
+  if(prevPid!==null&&prevPid!==currentProjectId&&aiAttachments.length){
+    aiAttachments=[];
+    if(typeof aiRenderAttachRow==='function')aiRenderAttachRow();
+  }
   _origLoadProjectUI_forAi();
   if(aiRightPane==='ai'){aiRenderChatLog(false);aiScheduleTokenMeter();}
   if(typeof aiMatRefreshBadge==='function'){aiMatRefreshBadge();aiSyncComposerBusy();aiMatRenderIfOpen();}
 };
 
 // 모든 정적/동적 모달 및 모바일 더보기 시트 열림 시 뒷화면 스크롤 자동 잠금
+const LF_MODAL_LOCK_IDS=['theme-modal-overlay','label-modal-overlay','char-export-overlay','char-import-overlay','wiki-modal-overlay','slot-picker-overlay','drive-slot-picker-overlay','mob-more-overlay'];
 function lfSyncBodyModalLock(){
-  const ids=['theme-modal-overlay','label-modal-overlay','char-export-overlay','char-import-overlay','wiki-modal-overlay','slot-picker-overlay','drive-slot-picker-overlay','mob-more-overlay'];
   let open=false;
   document.querySelectorAll('.modal-overlay').forEach(el=>{
     if(getComputedStyle(el).display!=='none')open=true;
   });
   if(!open){
-    for(let i=0;i<ids.length;i++){
-      const el=document.getElementById(ids[i]);
+    for(let i=0;i<LF_MODAL_LOCK_IDS.length;i++){
+      const el=document.getElementById(LF_MODAL_LOCK_IDS[i]);
       if(el&&getComputedStyle(el).display!=='none'){open=true;break;}
     }
   }
   document.documentElement.classList.toggle('lf-modal-open',open);
 }
 function lfInstallModalScrollLock(){
-  const mo=new MutationObserver(()=>lfSyncBodyModalLock());
-  mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});
+  const idSet=new Set(LF_MODAL_LOCK_IDS);
+  const watched=new WeakSet();
+  let rafPending=false;
+  const scheduleSync=()=>{
+    if(rafPending)return;
+    rafPending=true;
+    requestAnimationFrame(()=>{rafPending=false;lfSyncBodyModalLock();});
+  };
+  const isModalEl=(el)=>!!(el&&el.nodeType===1&&((el.classList&&el.classList.contains('modal-overlay'))||idSet.has(el.id)));
+  const attrMo=new MutationObserver(scheduleSync);
+  const watchEl=(el)=>{
+    if(!isModalEl(el)||watched.has(el))return;
+    watched.add(el);
+    attrMo.observe(el,{attributes:true,attributeFilter:['style','class']});
+  };
+  const scanAll=()=>{
+    document.querySelectorAll('.modal-overlay').forEach(watchEl);
+    LF_MODAL_LOCK_IDS.forEach(id=>watchEl(document.getElementById(id)));
+  };
+  const bodyMo=new MutationObserver((records)=>{
+    let relevant=false;
+    for(const rec of records){
+      rec.addedNodes.forEach(n=>{if(isModalEl(n)){watchEl(n);relevant=true;}});
+      rec.removedNodes.forEach(n=>{if(isModalEl(n))relevant=true;});
+    }
+    if(relevant)scheduleSync();
+  });
+  bodyMo.observe(document.body,{childList:true,subtree:false});
+  scanAll();
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',()=>{scanAll();lfSyncBodyModalLock();},{once:true});
+  }
   lfSyncBodyModalLock();
 }
 

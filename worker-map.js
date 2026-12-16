@@ -649,7 +649,7 @@ async function renderWorldmap(params, env) {
   if (atRaw) {
     const ref = resolveRef(atRaw, worldCtx);
     if (ref) {
-      markers.push({ origX: ref.x, origY: ref.y, isMe: true, label: '내 위치' });
+      markers.push({ origX: ref.x, origY: ref.y, x: ref.x, y: ref.y, isMe: true, label: '내 위치' });
       if (!worldRaw && ref.refWorld) { worldRaw = ref.refWorld; worldCtx = ref.refWorld; }
     }
   }
@@ -658,7 +658,7 @@ async function renderWorldmap(params, env) {
   if (xParam !== null && yParam !== null) {
     const ix = safeInt(xParam, 0, 0, 10000);
     const iy = safeInt(yParam, 0, 0, 10000);
-    markers.push({ origX: ix, origY: iy, isPoi: true });
+    markers.push({ origX: ix, origY: iy, x: ix, y: iy, isPoi: true });
   }
 
   // 2) 다른 사람들
@@ -668,6 +668,7 @@ async function renderWorldmap(params, env) {
     if (pos) {
       markers.push({
         origX: pos.x, origY: pos.y,
+        x: pos.x, y: pos.y,
         isMe: false,
         name: p.name,
         relation: p.relation,

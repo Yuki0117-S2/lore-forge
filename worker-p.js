@@ -1822,7 +1822,7 @@ function nextDate(s) {
   const m = String(s).match(/^(\d{4})([-./])(\d{1,2})\2(\d{1,2})$/);
   if (!m) return null;
   const d = new Date(Date.UTC(+m[1], +m[3] - 1, +m[4]));
-  if (isNaN(d) || d.getUTCMonth() !== +m[3] - 1) return null;   // 2024-02-31 같은 값 거르기
+  if (Number.isNaN(d.getTime()) || d.getUTCMonth() !== +m[3] - 1) return null;   // 2024-02-31 같은 값 거르기
   d.setUTCDate(d.getUTCDate() + 1);
   const p = (v) => String(v).padStart(2, '0');
   return `${d.getUTCFullYear()}${m[2]}${p(d.getUTCMonth() + 1)}${m[2]}${p(d.getUTCDate())}`;
@@ -1833,7 +1833,7 @@ function weekdayOf(str) {                       // 파싱 가능한 날짜만 �
   const m = String(str).match(/^(\d{4})([-./])(\d{1,2})\2(\d{1,2})$/);
   if (!m) return null;
   const d = new Date(Date.UTC(+m[1], +m[3] - 1, +m[4]));
-  if (isNaN(d) || d.getUTCMonth() !== +m[3] - 1) return null;
+  if (Number.isNaN(d.getTime()) || d.getUTCMonth() !== +m[3] - 1) return null;
   return WD_EN[d.getUTCDay()];
 }
 
@@ -2442,6 +2442,7 @@ async function renderTalk(params, dataURI, autoOri, errMsg) {
 const CH_W = 1216;
 
 // 게이지 라벨 → 색 자동 판별
+/** @type {Array<[RegExp, string]>} */
 const GA_RULES = [
   [/^(hp|체력|생명|life|건강)$/i, '#EE1166'],
   [/^(mp|마나|mana|sp|정신|기력)$/i, '#00BBDD'],
